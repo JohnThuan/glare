@@ -1,0 +1,42 @@
+name: ci
+on: [push, pull_request]
+
+jobs:
+  cpp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build + test (AddressSanitizer + UBSan)
+        run: |
+          python3 -m pip install numpy opencv-python-headless
+          (cd worker/cpp && python3 tests/make_golden.py)
+          cmake -S worker/cpp -B worker/cpp/build -DGLARE_SANITIZE=ON
+          cmake --build worker/cpp/build -j
+          cd worker/cpp/build && ctest --output-on-failure
+      - name: Batcher under ThreadSanitizer
+        run: |
+          cmake -S worker/cpp -B worker/cpp/build-tsan -DGLARE_TSAN=ON
+          cmake --build worker/cpp/build-tsan -j --target test_batcher
+          ./worker/cpp/build-tsan/test_batcher
+
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - uses: actions/cache@v4
+        with: { path: models, key: models-v1 }
+      - run: pip install -r requirements-dev.txt
+      - run: python -m glare fetch
+      - name: Build the C++ worker (the serving tests run it against the Python worker)
+        run: cmake -S worker/cpp -B worker/cpp/build && cmake --build worker/cpp/build -j
+      - run: python -m pytest -q tests
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: cd web && npm ci && npx tsc --noEmit && npm run build

@@ -1,0 +1,117 @@
+# Glare
+
+**What AI hiring sees when the lights change.**
+
+Glare is an audit harness and a reference system for facial recognition in hiring.
+It answers the question a board actually has to decide, *should we use facial
+recognition when we hire?*, with measurements instead of opinions:
+
+| Board question | How Glare answers it |
+|---|---|
+| Does facial *analysis* (emotion/"enthusiasm" scoring) work? | Lamp test: same face, different lighting/camera/glasses → the score moves. A neutral face swings **27 → 43** (out of 100) from capture conditions alone, and "anger" nearly doubles under a dim lamp (0.21 → 0.39). |
+| Is face *verification* fair? | One threshold for everyone, false-reject rate per demographic group with bootstrap CIs, on Racial Faces in the Wild. |
+| What does making it fast cost? | Speed-vs-fairness sweep: backbone × precision (FP32/FP16/INT8) × INT8 calibration method × **calibration-set composition** × input resolution → a Pareto chart. |
+| Can we run it at our scale? | Real-time serving stack: dynamic GPU batching, a fused CUDA preprocessing kernel, TensorRT, load-tested with an open-loop generator. |
+| Can we do it without storing faces? | On-device verification in the browser (WebGPU/WASM): **0 bytes leave the device.** Server mode keeps templates encrypted, memory-only, auto-deleted, with a tamper-evident audit log. |
+
+**The recommendation it supports:** no to facial analysis; a narrow yes to
+consent-based, on-device identity verification that never auto-rejects (it hands
+off to a human), and only in a configuration the sweep shows is fair.
+
+## Architecture
+
+```
+  candidate's browser                         server (only in "server mode")
+ ┌──────────────────────────┐   WebSocket   ┌──────────────────────┐  TCP   ┌──────────────────────────┐
+ │ camera → face detect     │  JPEG + 5     │ gateway (Python)     │ binary │ inference worker          │
+ │ (SCRFD 2.5 MB, on device)│──landmarks──▶ │ consent · crop       │──────▶ │ (C++ or Python, same      │
+ │                          │               │ encrypted templates  │        │  protocol)                │
+ │ edge mode: embed + match │◀── decision ──│ TTL delete · audit   │◀───────│ dynamic batcher           │
+ │ on device, sends nothing │               │ human-review handoff │        │ CUDA preprocess → TensorRT│
+ └──────────────────────────┘               └──────────────────────┘        └──────────────────────────┘
+
+ research harness (Python): datasets → model variants (fp32/fp16/int8, calibration sets)
+                            → latency + per-group false rejects → Pareto chart → board table
+```
+
+## Language choices (and the measurements behind them)
+
+| Part | Language | Why |
+|---|---|---|
+| Experiments | Python | The ML tooling lives there; nothing to gain elsewhere. |
+| Inference worker | **C++ / CUDA**, with a Python twin | TensorRT and CUDA kernels are native C++. Kept only because it *measured* better (below). |
+| Gateway | Python (FastAPI) | ~3k small messages/s at 1,000 candidates is easy for async Python; the bottleneck is the GPU, not here. |
+| Browser | TypeScript + onnxruntime-web | The only option in a browser. |
+
+The C++ worker had to earn its place against a Python worker with the same protocol
+and batching policy, under the same load (simulated GPU, 2-vCPU box shared with the
+load generator, so treat these as indicative; `scripts/gpu_run.sh` repeats it on a GPU):
+
+| | C++ worker | Python worker |
+|---|---|---|
+| Preprocessing on the GPU (real deployment): max load at p99 < 50 ms | **5,000 req/s** | 4,000 req/s |
+| p99 latency at 4,000 req/s | **9.9 ms** | 20.8 ms |
+| Preprocessing on the CPU: max load at p99 < 50 ms | 2,000 req/s | **3,000 req/s** |
+
+The C++ worker nearly saturates the simulated GPU (~6,000 faces/s at batch 32);
+Python's runtime caps at ~75% of it. But hand-written C++ preprocessing lost to
+OpenCV called from Python (150 vs 52 µs/face): the GPU kernel is what makes C++
+win, not "C++ is fast". See [DESIGN.md](DESIGN.md) for these and other findings.
+
+## Quick start (CPU, no GPU needed)
+
+```bash
+pip install -r requirements-dev.txt
+python -m glare fetch                       # models (~350 MB) + patches
+python -m pytest -q tests                   # 21 Python tests (incl. C++ worker if built)
+
+# C++ worker + its tests (ASan/UBSan: add -DGLARE_SANITIZE=ON)
+cmake -S worker/cpp -B worker/cpp/build && cmake --build worker/cpp/build -j
+(cd worker/cpp/build && ctest)
+
+# research pipeline on synthetic data (real data: request RFW, then `python -m glare rfw ...`)
+python -m glare synthetic data/synth
+python -m glare sweep data/synth --out results/synth.jsonl
+python -m glare report results/synth.jsonl --web
+
+# the demo
+(cd web && npm install && npm run build)
+python -m glare.serving.worker --backend ort --model models/buffalo_s/w600k_mbf.onnx --port 7071 &
+GLARE_WORKER=127.0.0.1:7071 uvicorn glare.gateway.app:app --port 8000
+# open http://localhost:8000
+```
+
+On a GPU: `scripts/gpu_run.sh` (TensorRT container; about an hour and ~$1 on a rented A10G/L4).
+
+## What's measured vs. pending
+
+- **Done and tested:** every component above; C++ ↔ Python ↔ reference preprocessing parity
+  (C++ within 4e-5 of the Python reference, 0.005 grey levels); the gateway end to end with a real face model;
+  the browser demo end to end in Chrome (fake webcam), zero console errors.
+- **Pending real data:** the fairness numbers. The harness runs on synthetic data until RFW
+  access is granted, and **every chart from synthetic data is stamped SYNTHETIC.** Don't present
+  those numbers as findings.
+- **Pending a GPU:** TensorRT latency, the CUDA kernel on hardware (it compiles to PTX for
+  sm_80 here), and the C++ vs Python run on real hardware.
+- **Not implemented:** liveness / presentation-attack detection. Use a certified vendor (ISO
+  30107-3 tested); the demo's "hold up a photo" works only because a printed photo matches
+  poorly, which is not a security control.
+
+## Layout
+
+```
+glare/            research harness: align, models, variants, sweep, metrics, robustness, report
+glare/serving/    worker protocol, Python worker, client, open-loop load generator
+glare/gateway/    FastAPI gateway: consent, encrypted TTL templates, audit chain, decisions
+worker/cpp/       C++ worker: batcher, protocol, CPU + CUDA preprocessing, TensorRT pipeline, tests
+web/              browser demo (TypeScript): lamp test, on-device verify, speed dial
+scripts/          gpu_run.sh
+tests/            Python tests
+```
+
+## Data and ethics notes
+
+- Test faces are scikit-image's public-domain samples (the NASA astronaut portrait and "cameraman").
+- RFW and FairFace are research datasets with their own access terms; request them, don't scrape.
+- The emotion model is used only to *show* instability. Glare never scores candidates.
+- Synthetic results are watermarked. Real results should be reported with their confidence intervals.

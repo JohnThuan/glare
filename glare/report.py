@@ -1,0 +1,92 @@
+"""results.jsonl -> Pareto chart (speed vs fairness gap) + markdown table for the deck.
+
+A config is on the Pareto frontier if no other config is both faster AND fairer.
+Those are the only configs worth putting in front of a board."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+
+def load(path: str | Path) -> list[dict]:
+    return [json.loads(l) for l in Path(path).read_text().splitlines() if l.strip()]
+
+
+def pareto(rows: list[dict], batch: str = "1") -> list[dict]:
+    pts = [(r["latency"]["batches"][batch]["p50_ms"], r["verification"]["fnmr_gap"], r) for r in rows]
+    front = [r for lat, gap, r in pts if not any(l2 <= lat and g2 <= gap and (l2, g2) != (lat, gap) for l2, g2, _ in pts)]
+    return sorted(front, key=lambda r: r["latency"]["batches"][batch]["p50_ms"])
+
+
+def chart(rows: list[dict], out: str | Path, batch: str = "1", synthetic: bool = False) -> Path:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(9, 5.5), dpi=160)
+    front = {r["config"]["name"] for r in pareto(rows, batch)}
+    for r in rows:
+        x = r["latency"]["batches"][batch]["p50_ms"]
+        y = r["verification"]["fnmr_gap"] * 100
+        on = r["config"]["name"] in front
+        int8 = r["config"]["precision"] == "int8"
+        ax.scatter(x, y, s=70 if on else 34, c="black" if on else "#9a9a9a",
+                   marker="s" if int8 else "o", zorder=3, edgecolors="none")
+        ax.annotate(r["config"]["name"].replace("_", " "), (x, y), fontsize=6.5, xytext=(4, 3),
+                    textcoords="offset points", color="black" if on else "#777")
+    fr = pareto(rows, batch)
+    ax.plot([r["latency"]["batches"][batch]["p50_ms"] for r in fr],
+            [r["verification"]["fnmr_gap"] * 100 for r in fr], color="black", lw=1, zorder=2)
+    ax.set_xscale("log")
+    ax.set_xlabel(f"latency per frame, p50 (ms, batch {batch}, log scale)  →  slower")
+    ax.set_ylabel("false-reject gap between groups (percentage points)  →  less fair")
+    title = "Every speedup has a fairness cost: who pays it?"
+    ax.set_title(title + ("\nSYNTHETIC DATA: pipeline demo, not a finding" if synthetic else ""), fontsize=11)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(alpha=0.25)
+    ax.text(0.99, 0.01, "■ int8   ● fp32/fp16   black = Pareto frontier", transform=ax.transAxes,
+            ha="right", va="bottom", fontsize=7, color="#555")
+    if synthetic:
+        ax.text(0.5, 0.5, "SYNTHETIC", transform=ax.transAxes, fontsize=60, color="#000", alpha=0.06,
+                ha="center", va="center", rotation=20)
+    fig.tight_layout()
+    out = Path(out)
+    fig.savefig(out)
+    plt.close(fig)
+    return out
+
+
+def table(rows: list[dict], batch: str = "1") -> str:
+    groups = [g["group"] for g in rows[0]["verification"]["groups"]]
+    head = ["config", "MB", f"p50 ms (b{batch})", "faces/s (b32)"] + [f"FNMR {g}" for g in groups] + ["gap", "worst"]
+    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    front = {r["config"]["name"] for r in pareto(rows, batch)}
+    for r in sorted(rows, key=lambda r: r["latency"]["batches"][batch]["p50_ms"]):
+        v = r["verification"]
+        fn = {g["group"]: g["fnmr"] for g in v["groups"]}
+        b32 = r["latency"]["batches"].get("32", {}).get("faces_per_s", float("nan"))
+        name = r["config"]["name"] + (" ★" if r["config"]["name"] in front else "")
+        lines.append("| " + " | ".join([
+            name, f"{r['model_mb']:.0f}", f"{r['latency']['batches'][batch]['p50_ms']:.1f}", f"{b32:.0f}",
+            *[f"{fn[g]*100:.2f}%" for g in groups], f"{v['fnmr_gap']*100:.2f}", v["worst_group"]]) + " |")
+    lines.append("\n★ = on the Pareto frontier (nothing else is both faster and fairer).")
+    return "\n".join(lines)
+
+
+def dial_json(rows: list[dict], batch: str = "1", synthetic: bool = False, hardware: str = "") -> dict:
+    """Data for the browser speed dial (web/public/results/dial.json)."""
+    front = {r["config"]["name"] for r in pareto(rows, batch)}
+    out = []
+    for r in rows:
+        v = r["verification"]
+        out.append({
+            "name": r["config"]["name"], "precision": r["config"]["precision"],
+            "latency_ms": r["latency"]["batches"][batch]["p50_ms"],
+            "hardware": hardware or r["latency"].get("provider", ""),
+            "model_mb": r["model_mb"],
+            "fnmr": {g["group"]: g["fnmr"] for g in v["groups"]},
+            "gap": v["fnmr_gap"], "pareto": r["config"]["name"] in front,
+        })
+    return {"synthetic": synthetic, "target_fmr": rows[0]["verification"]["target_fmr"], "rows": out}

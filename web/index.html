@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glare: what AI hiring sees when the lights change</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>Glare</h1>
+    <p class="sub">What AI hiring sees when the lights change.</p>
+    <nav role="tablist">
+      <button data-tab="lamp" aria-selected="true">1 · Lamp test</button>
+      <button data-tab="verify" aria-selected="false">2 · Verify</button>
+      <button data-tab="dial" aria-selected="false">3 · Speed dial</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="camera-wrap" class="camera">
+      <div class="frame">
+        <video id="video" playsinline muted></video>
+        <canvas id="overlay"></canvas>
+        <p id="no-face" class="badge" hidden>no face</p>
+      </div>
+      <div class="side">
+        <canvas id="face" width="112" height="112" title="what the model sees"></canvas>
+        <p class="small">what the model sees</p>
+        <p class="small">runs on: <b id="backend">-</b></p>
+      </div>
+      <p id="cam-msg" class="small">Click start, then allow the camera. In edge mode nothing leaves this device.</p>
+      <button id="start" class="primary">Start camera</button>
+    </section>
+
+    <section data-panel="lamp">
+      <div class="big"><span id="score">-</span><small>/100 "interview affect" (50 = neutral)</small></div>
+      <canvas id="spark" width="600" height="80"></canvas>
+      <p>Change the conditions. You didn't change. The score did.</p>
+      <div id="conditions" class="chips"></div>
+      <div id="emotions" class="emotions"></div>
+      <p class="note">A replica of vendor-style facial analysis: an emotion model (FER+) turned into one number,
+        positive emotions minus negative ones. Shown to demonstrate instability; never used for any decision.</p>
+    </section>
+
+    <section data-panel="verify" hidden>
+      <fieldset class="modes">
+        <label><input type="radio" name="mode" value="edge" checked> On this device (recommended)</label>
+        <label><input type="radio" name="mode" value="server"> On our server</label>
+      </fieldset>
+      <form id="consent" hidden>
+        <p><b>Consent waiver</b> (needed before any face processing on our server)</p>
+        <label>Name <input id="c-name" maxlength="120" autocomplete="name"></label>
+        <label><input type="checkbox" id="c-read"> I read this waiver</label>
+        <label><input type="checkbox" id="c-agree"> I consent to facial recognition during this interview, only to confirm I'm the
+          applicant. Template deleted when the interview ends. Declining routes to a human ID check and does not affect my application.</label>
+      </form>
+      <div class="row">
+        <button id="enroll" class="primary">Enroll (5 frames)</button>
+        <button id="reset">Reset &amp; delete</button>
+      </div>
+      <div class="big"><span id="status" data-state="">not enrolled</span></div>
+      <dl class="stats">
+        <dt>similarity</dt><dd id="vscore">-</dd>
+        <dt>threshold</dt><dd id="thr">0.30</dd>
+        <dt>latency, on device</dt><dd id="lat-edge">-</dd>
+        <dt>latency, server</dt><dd id="lat-server">-</dd>
+        <dt>sent to server</dt><dd id="bytes">0 bytes</dd>
+      </dl>
+      <p class="note">Never auto-rejects: after repeated non-matches it hands off to a human.
+        Try it: put on a hat, turn off the lamp, or hold up someone else's photo.</p>
+    </section>
+
+    <section data-panel="dial" hidden>
+      <p id="dial-msg" class="small"></p>
+      <label for="dial" class="small">slower, bigger model ⟵ drag ⟶ faster, smaller model</label>
+      <input id="dial" type="range" min="0" max="0" value="0">
+      <h2 id="d-name">-</h2>
+      <dl class="stats">
+        <dt>latency per face</dt><dd><span id="d-lat">-</span> <span class="small" id="d-hw"></span></dd>
+        <dt>model size</dt><dd id="d-mb">-</dd>
+        <dt>gap between groups</dt><dd id="d-gap">-</dd>
+      </dl>
+      <p class="small">Real candidates wrongly told "that's not you", by group:</p>
+      <div id="d-bars"></div>
+      <img src="/results/pareto.png" alt="Speed vs fairness gap for every configuration" class="pareto">
+    </section>
+  </main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

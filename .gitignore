@@ -1,0 +1,13 @@
+models/
+artifacts/
+data/
+var/
+web/models/
+web/node_modules/
+web/dist/
+worker/cpp/build*/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.plan
+.env

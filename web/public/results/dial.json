@@ -1,0 +1,66 @@
+{
+ "synthetic": true,
+ "target_fmr": 0.001,
+ "rows": [
+  {
+   "name": "mbf_fp32",
+   "precision": "fp32",
+   "latency_ms": 14.616281499968409,
+   "hardware": "CPUExecutionProvider",
+   "model_mb": 13.6,
+   "fnmr": {
+    "A": 0.008333333333333333,
+    "B": 0.008333333333333333,
+    "C": 0.0,
+    "D": 0.016666666666666666
+   },
+   "gap": 0.016666666666666666,
+   "pareto": true
+  },
+  {
+   "name": "mbf_int8_minmax_calib-balanced",
+   "precision": "int8",
+   "latency_ms": 26.985167000020738,
+   "hardware": "CPUExecutionProvider",
+   "model_mb": 3.7,
+   "fnmr": {
+    "A": 0.016666666666666666,
+    "B": 0.008333333333333333,
+    "C": 0.025,
+    "D": 0.025
+   },
+   "gap": 0.01666666666666667,
+   "pareto": false
+  },
+  {
+   "name": "mbf_int8_minmax_calib-A",
+   "precision": "int8",
+   "latency_ms": 24.347763000037048,
+   "hardware": "CPUExecutionProvider",
+   "model_mb": 3.7,
+   "fnmr": {
+    "A": 0.008333333333333333,
+    "B": 0.0,
+    "C": 0.0,
+    "D": 0.008333333333333333
+   },
+   "gap": 0.008333333333333333,
+   "pareto": true
+  },
+  {
+   "name": "mbf_int8_minmax_calib-D",
+   "precision": "int8",
+   "latency_ms": 26.100804999998672,
+   "hardware": "CPUExecutionProvider",
+   "model_mb": 3.7,
+   "fnmr": {
+    "A": 0.008333333333333333,
+    "B": 0.008333333333333333,
+    "C": 0.016666666666666666,
+    "D": 0.016666666666666666
+   },
+   "gap": 0.008333333333333333,
+   "pareto": false
+  }
+ ]
+}

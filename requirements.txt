@@ -1,0 +1,9 @@
+numpy>=1.26
+onnx>=1.16
+onnxruntime>=1.18          # use onnxruntime-gpu on a GPU box
+onnxconverter-common>=1.14
+opencv-python-headless>=4.9
+matplotlib>=3.8
+fastapi>=0.110
+uvicorn[standard]>=0.29
+cryptography>=42
