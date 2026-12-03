@@ -104,8 +104,10 @@ the smaller groups get wide confidence intervals. Charts are labelled as proxy r
 - **Done and tested:** every component above; C++ ↔ Python ↔ reference preprocessing parity
   (C++ within 4e-5 of the Python reference, 0.005 grey levels); the gateway end to end with a real face model;
   the browser demo end to end in Chrome (fake webcam), zero console errors.
-- **Pending real data:** the fairness numbers. LFW gives proxy results now (above); RFW, once
-  access is granted, gives the real ones. **Every chart from synthetic data is stamped
+- **Proxy results on real faces:** [RESULTS_LFW.md](RESULTS_LFW.md). On LFW, Asian impostors are
+  falsely accepted ~4x as often as White ones at one shared threshold (p = 2e-5), already in the
+  FP32 model; FP16/INT8/calibration choices did not measurably change it. RFW, once access is
+  granted, gives non-proxy numbers. **Every chart from synthetic data is stamped
   SYNTHETIC** and LFW charts say "proxy". Don't present either as a final finding.
 - **Pending a GPU:** TensorRT latency, the CUDA kernel on hardware (it compiles to PTX for
   sm_80 here), and the C++ vs Python run on real hardware.

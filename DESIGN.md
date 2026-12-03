@@ -67,12 +67,24 @@ at 100 for a smiling face and 0 for a neutral one under every condition. The two
 (positive minus negative emotions, 50 = neutral) exposed the real effect: same neutral face,
 27 under a dim lamp, 43 with glasses.
 
+**The most important bug: a fake demographic gap.** The first LFW run showed Black faces
+falsely rejected 3.7x as often as Asian faces, with non-overlapping confidence intervals: a
+"finding." Before believing it, we looked at the failures: almost all involved photos with
+several people, scoring ~0 (different people). The loader picked the biggest face; LFW's
+labelled subject is the centred one. Fixing the face choice collapsed the false-reject gap
+from 4.87 to 0.39 points. An audit tool that produces a bias finding from its own bug is
+worse than no tool, so `pick_subject` now has a regression test and RESULTS_LFW.md keeps the
+story. A second bug: INT8 models were cached by config name only, so one calibrated on the
+synthetic set was silently reused on LFW. The cache key now includes a hash of the
+calibration faces.
+
 ## 4. Calibration-set composition (the new experiment)
 
 INT8 quantization picks number ranges from a few hundred sample faces. If those come mostly
 from one group, does the quantized model get worse specifically for everyone else? The sweep
 includes INT8 models calibrated on each single group vs. balanced, and reports the change in
-per-group false rejects. *Result pending RFW.*
+per-group false rejects. On LFW (proxy labels): no measurable effect; differences between
+calibration sets were 1-3 false accepts. A harder, balanced set (RFW) is the real test.
 
 ## 5. Privacy as architecture
 

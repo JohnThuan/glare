@@ -88,3 +88,33 @@ def _row(name, lat, gap):
 def test_pareto_drops_dominated_configs():
     rows = [_row("fast_unfair", 1, 0.05), _row("slow_fair", 10, 0.01), _row("dominated", 12, 0.04), _row("mid", 5, 0.02)]
     assert [r["config"]["name"] for r in pareto(rows)] == ["fast_unfair", "mid", "slow_fair"]
+
+
+# --- artifact cache ------------------------------------------------------------
+
+def test_int8_cache_key_depends_on_calibration_faces(tmp_path, monkeypatch):
+    """Regression: the INT8 cache was keyed on the config name only, so a model
+    calibrated on one dataset was silently reused for another."""
+    import glare.variants as V
+
+    monkeypatch.setattr(V, "ARTIFACTS", tmp_path)
+    built = []
+    monkeypatch.setattr(V, "_to_int8", lambda src, out, calib, method: (built.append(calib), out.write_bytes(b"x")))
+    rng = np.random.default_rng(0)
+    a = {"g": rng.integers(0, 255, (8, 112, 112, 3), dtype=np.uint8)}
+    b = {"g": rng.integers(0, 255, (8, 112, 112, 3), dtype=np.uint8)}
+    cfg = V.Config("mbf", "int8")
+    pa, pb, pa2 = V.build(cfg, a, 4), V.build(cfg, b, 4), V.build(cfg, a, 4)
+    assert pa != pb          # different calibration faces -> different model file
+    assert pa == pa2         # same faces -> cache hit
+    assert len(built) == 2   # built twice, reused once
+
+
+def test_pick_subject_prefers_centred_face_over_biggest():
+    """Regression: picking the biggest face matched bystanders and faked a demographic gap."""
+    from glare.data import pick_subject
+    from glare.models import Face
+
+    centred = Face(np.array([100, 100, 150, 150], float), 0.9, np.zeros((5, 2)))
+    big_bystander = Face(np.array([0, 0, 90, 90], float), 0.99, np.zeros((5, 2)))
+    assert pick_subject([big_bystander, centred], 250, 250) is centred

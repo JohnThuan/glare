@@ -39,6 +39,9 @@ def main(argv=None) -> None:
     s.add_argument("--only", nargs="*", help="config names to run (default: the full grid)")
     s.add_argument("--gpu", action="store_true", help="use CUDA/TensorRT providers")
     s.add_argument("--iters", type=int, default=30)
+    s.add_argument("--det-size", type=int, default=640, help="detector input size (320 is plenty for small photos like LFW's 250px)")
+    s.add_argument("--min-genuine", type=int, default=100,
+                   help="leave out groups with fewer genuine pairs than this (their error rate is noise)")
 
     s = sub.add_parser("report"); s.add_argument("results"); s.add_argument("--batch", default="1")
     s.add_argument("--web", action="store_true", help="also write the browser speed-dial data")
@@ -69,7 +72,13 @@ def main(argv=None) -> None:
     elif a.cmd == "sweep":
         from glare.sweep import run
 
-        data = D.load(a.dataset)
+        from glare.models import MODELS, Detector
+
+        data = D.load(a.dataset, Detector(MODELS / "buffalo_l/det_10g.onnx", size=a.det_size))
+        for g in [g for g, d in data.items() if sum(1 for *_, y in d.usable_pairs() if y) < a.min_genuine]:
+            n = sum(1 for *_, y in data[g].usable_pairs() if y)
+            print(f"leaving out {g}: only {n} genuine pairs (< --min-genuine {a.min_genuine}), too few to measure")
+            del data[g]
         grid = default_grid(sorted(data))
         if a.only:
             grid = [c for c in grid if c.name in set(a.only)]

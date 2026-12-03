@@ -78,16 +78,24 @@ def build(cfg: Config, calib_faces: dict[str, np.ndarray] | None = None, n_calib
     if cfg.precision == "fp32":
         return src
     ARTIFACTS.mkdir(exist_ok=True)
-    key = hashlib.sha1(json.dumps([cfg.backbone, cfg.precision, cfg.calib_method, cfg.calib_groups]).encode()).hexdigest()[:10]
+    calib = None
+    parts = [cfg.backbone, cfg.precision, cfg.calib_method, list(cfg.calib_groups)]
+    if cfg.precision == "int8":
+        if not calib_faces:
+            raise ValueError("int8 needs calibration faces")
+        calib = _calibration_set(calib_faces, cfg.calib_groups, n_calib)
+        # The key MUST include the calibration faces themselves, not just the config name:
+        # an earlier version keyed on the name only and silently reused a model calibrated
+        # on a different dataset.
+        parts.append(hashlib.sha1(calib.tobytes()).hexdigest())
+    key = hashlib.sha1(json.dumps(parts).encode()).hexdigest()[:10]
     out = ARTIFACTS / f"{cfg.backbone}_{cfg.precision}_{key}.onnx"
     if out.exists():
         return out
     if cfg.precision == "fp16":
         _to_fp16(src, out)
     elif cfg.precision == "int8":
-        if not calib_faces:
-            raise ValueError("int8 needs calibration faces")
-        _to_int8(src, out, _calibration_set(calib_faces, cfg.calib_groups, n_calib), cfg.calib_method)
+        _to_int8(src, out, calib, cfg.calib_method)
     else:
         raise ValueError(f"unknown precision {cfg.precision}")
     return out
@@ -147,6 +155,11 @@ def _to_int8(src: Path, out: Path, calib: np.ndarray, method: str) -> None:
         activation_type=QuantType.QInt8, weight_type=QuantType.QInt8,
         calibrate_method={"minmax": CalibrationMethod.MinMax, "entropy": CalibrationMethod.Entropy,
                           "percentile": CalibrationMethod.Percentile}[method],
+        # Otherwise every layer's activations for all calibration faces sit in RAM at once
+        # (OOM-killed on a 7 GB box). Process them in chunks. The chunk size must NOT divide
+        # the number of faces: ONNX Runtime then ends on an empty chunk and raises
+        # "No data is collected."
+        extra_options={"CalibMaxIntermediateOutputs": 16 if len(calib) % 16 else 15},
     )
     pre.unlink(missing_ok=True)
     for extra in out.parent.glob("*.onnx.data"):

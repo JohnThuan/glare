@@ -68,6 +68,23 @@ def load(root: str | Path, detector=None, cache: bool = True) -> dict[str, Group
     return groups
 
 
+def pick_subject(faces, w: int, h: int):
+    """Which detected face is the person this photo is labelled as?
+
+    NOT the biggest one. In LFW (and most labelled-face datasets) the subject is centred
+    and other people often appear around them, sometimes larger. Picking the biggest face
+    matched the wrong person in nearly all of our first run's false rejects (scores ~0) and
+    produced a fake demographic gap. Pick the face whose centre is nearest the photo centre.
+    """
+    cx, cy = w / 2, h / 2
+
+    def dist(f):
+        fx, fy = (f.box[0] + f.box[2]) / 2, (f.box[1] + f.box[3]) / 2
+        return (fx - cx) ** 2 + (fy - cy) ** 2
+
+    return min(faces, key=dist)
+
+
 def _align_group(img_dir: Path, pairs, detector) -> GroupData:
     import cv2
 
@@ -89,7 +106,7 @@ def _align_group(img_dir: Path, pairs, detector) -> GroupData:
         if not found:
             failed.append(rel)
             continue
-        best = max(found, key=lambda f: (f.box[2] - f.box[0]) * (f.box[3] - f.box[1]))  # biggest face
+        best = pick_subject(found, rgb.shape[1], rgb.shape[0])
         index[rel] = len(faces)
         faces.append(align(rgb, best.landmarks))
     arr = np.stack(faces) if faces else np.zeros((0, 112, 112, 3), np.uint8)
