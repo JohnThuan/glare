@@ -83,14 +83,30 @@ GLARE_WORKER=127.0.0.1:7071 uvicorn glare.gateway.app:app --port 8000
 
 On a GPU: `scripts/gpu_run.sh` (TensorRT container; about an hour and ~$1 on a rented A10G/L4).
 
+### Real faces tonight, no access request: LFW as a proxy
+
+RFW needs an access request. Until then, Labeled Faces in the Wild plus Columbia's LFW
+attribute scores give real verification numbers with **proxy** demographic labels:
+
+```bash
+# download LFW (deep-funneled or plain) and lfw_attributes.txt (Kumar et al., Columbia)
+python -m glare lfw path/to/lfw path/to/lfw_attributes.txt data/lfw
+python -m glare sweep data/lfw --out results/lfw.jsonl --only mbf_fp32 mbf_fp16 mbf_int8_minmax_calib-balanced
+python -m glare report results/lfw.jsonl --web
+```
+
+Caveats that travel with every LFW number: groups are a classifier's guesses, not
+self-reported identity; LFW is mostly white, mostly men, mostly well-lit celebrity photos, so
+the smaller groups get wide confidence intervals. Charts are labelled as proxy results.
+
 ## What's measured vs. pending
 
 - **Done and tested:** every component above; C++ ↔ Python ↔ reference preprocessing parity
   (C++ within 4e-5 of the Python reference, 0.005 grey levels); the gateway end to end with a real face model;
   the browser demo end to end in Chrome (fake webcam), zero console errors.
-- **Pending real data:** the fairness numbers. The harness runs on synthetic data until RFW
-  access is granted, and **every chart from synthetic data is stamped SYNTHETIC.** Don't present
-  those numbers as findings.
+- **Pending real data:** the fairness numbers. LFW gives proxy results now (above); RFW, once
+  access is granted, gives the real ones. **Every chart from synthetic data is stamped
+  SYNTHETIC** and LFW charts say "proxy". Don't present either as a final finding.
 - **Pending a GPU:** TensorRT latency, the CUDA kernel on hardware (it compiles to PTX for
   sm_80 here), and the C++ vs Python run on real hardware.
 - **Not implemented:** liveness / presentation-attack detection. Use a certified vendor (ISO

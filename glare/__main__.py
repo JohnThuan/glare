@@ -3,6 +3,7 @@
     python -m glare fetch                                  # download + patch models
     python -m glare synthetic data/synth                  # fake data to test the pipeline
     python -m glare rfw /path/to/RFW/test data/rfw         # convert real RFW
+    python -m glare lfw lfw/ lfw_attributes.txt data/lfw   # LFW proxy (no request needed)
     python -m glare sweep data/rfw --out results/rfw.jsonl # speed vs fairness, all configs
     python -m glare report results/rfw.jsonl               # chart + table
     python -m glare robustness data/rfw                     # lamp / webcam / glasses tests
@@ -26,6 +27,10 @@ def main(argv=None) -> None:
     sub.add_parser("fetch", help="download + patch pretrained models")
     s = sub.add_parser("synthetic"); s.add_argument("out")
     s = sub.add_parser("rfw"); s.add_argument("rfw_test_dir"); s.add_argument("out")
+    s = sub.add_parser("lfw", help="LFW + attribute scores as a proxy for RFW")
+    s.add_argument("lfw_dir", help="folder of Name/Name_0001.jpg (lfw or lfw-deepfunneled)")
+    s.add_argument("attributes", help="lfw_attributes.txt from Columbia")
+    s.add_argument("out")
 
     s = sub.add_parser("sweep")
     s.add_argument("dataset")
@@ -53,6 +58,12 @@ def main(argv=None) -> None:
         print("wrote", D.synthetic(a.out))
     elif a.cmd == "rfw":
         print("wrote", D.from_rfw(a.rfw_test_dir, a.out))
+    elif a.cmd == "lfw":
+        out, stats = D.from_lfw(a.lfw_dir, a.attributes, a.out)
+        print("wrote", out)
+        for g, st in stats.items():
+            print(f"  {g:7s} {st['people']:5d} people  {st['genuine']:6d} genuine  {st['impostor']:6d} impostor pairs")
+        print("Groups are PROXY labels (attribute classifier scores). Label results accordingly.")
     elif a.cmd == "sweep":
         from glare.sweep import run
 
@@ -67,7 +78,8 @@ def main(argv=None) -> None:
     elif a.cmd == "report":
         rows = R.load(a.results)
         synthetic = any(Path(a.results).parent.glob("SYNTHETIC")) or "synth" in a.results
-        png = R.chart(rows, Path(a.results).with_suffix(".png"), a.batch, synthetic)
+        proxy = "lfw" in Path(a.results).name
+        png = R.chart(rows, Path(a.results).with_suffix(".png"), a.batch, synthetic, proxy)
         md = Path(a.results).with_suffix(".md")
         md.write_text(R.table(rows, a.batch) + "\n")
         print(R.table(rows, a.batch))

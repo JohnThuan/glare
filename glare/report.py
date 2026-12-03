@@ -19,7 +19,7 @@ def pareto(rows: list[dict], batch: str = "1") -> list[dict]:
     return sorted(front, key=lambda r: r["latency"]["batches"][batch]["p50_ms"])
 
 
-def chart(rows: list[dict], out: str | Path, batch: str = "1", synthetic: bool = False) -> Path:
+def chart(rows: list[dict], out: str | Path, batch: str = "1", synthetic: bool = False, proxy: bool = False) -> Path:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -43,7 +43,9 @@ def chart(rows: list[dict], out: str | Path, batch: str = "1", synthetic: bool =
     ax.set_xlabel(f"latency per frame, p50 (ms, batch {batch}, log scale)  →  slower")
     ax.set_ylabel("false-reject gap between groups (percentage points)  →  less fair")
     title = "Every speedup has a fairness cost: who pays it?"
-    ax.set_title(title + ("\nSYNTHETIC DATA: pipeline demo, not a finding" if synthetic else ""), fontsize=11)
+    sub = ("\nSYNTHETIC DATA: pipeline demo, not a finding" if synthetic else
+           "\nLFW with PROXY demographic labels (attribute classifier scores)" if proxy else "")
+    ax.set_title(title + sub, fontsize=11)
     ax.spines[["top", "right"]].set_visible(False)
     ax.grid(alpha=0.25)
     ax.text(0.99, 0.01, "■ int8   ● fp32/fp16   black = Pareto frontier", transform=ax.transAxes,

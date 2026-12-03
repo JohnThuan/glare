@@ -119,6 +119,94 @@ def from_rfw(rfw_test_dir: str | Path, out: str | Path) -> Path:
     return out
 
 
+LFW_GROUPS = ("Asian", "Black", "Indian", "White")
+
+
+def read_lfw_attributes(path: str | Path) -> dict[str, dict[str, float]]:
+    """Columbia's LFW attribute file (Kumar et al. 2009): tab-separated, a '#' header line
+    naming the columns (person, imagenum, Male, Asian, White, Black, ..., Indian, ...),
+    values are classifier scores (> 0 means the attribute is predicted present).
+    Returns relpath ('Name/Name_0001.jpg') -> {group: score}."""
+    lines = Path(path).read_text().splitlines()
+    header = next(l for l in lines if l.startswith("#") and "person" in l).lstrip("#").strip().split("\t")
+    col = {name.strip(): i for i, name in enumerate(header)}
+    missing = [g for g in LFW_GROUPS if g not in col]
+    if missing:
+        raise ValueError(f"attribute file has no columns {missing}")
+    out = {}
+    for line in lines:
+        if not line.strip() or line.startswith("#"):
+            continue
+        p = line.split("\t")
+        person, num = p[col["person"]].strip().replace(" ", "_"), int(p[col["imagenum"]])
+        out[f"{person}/{person}_{num:04d}.jpg"] = {g: float(p[col[g]]) for g in LFW_GROUPS}
+    return out
+
+
+def from_lfw(lfw_dir: str | Path, attributes: str | Path, out: str | Path, max_per_person: int = 10,
+             impostor_ratio: int = 5, seed: int = 0) -> tuple[Path, dict]:
+    """Convert LFW + Columbia attribute scores to Glare format, as a PROXY for RFW.
+
+    Each PERSON gets one group: the highest mean attribute score across their photos among
+    Asian/Black/Indian/White (people with no positive score are left out). These are a
+    classifier's guesses, not self-reported identity, which is why results from this
+    converter are labelled proxy results.
+
+    LFW's official pairs file has only 3,000 impostor pairs, too few to calibrate a
+    threshold at a 1e-3 false-match rate per group. So, as is standard for this kind of
+    audit, pairs are generated:
+      genuine:  every pair of photos of the same person, using at most max_per_person
+                photos each (so the few people with hundreds of photos don't dominate)
+      impostor: random pairs of DIFFERENT people within the same group,
+                impostor_ratio x the number of genuine pairs
+    """
+    import random
+
+    lfw_dir, out = Path(lfw_dir), Path(out)
+    attrs = read_lfw_attributes(attributes)
+    rng = random.Random(seed)
+    photos: dict[str, list[str]] = {}
+    for rel in sorted(attrs):
+        if (lfw_dir / rel).exists():
+            photos.setdefault(rel.split("/")[0], []).append(rel)
+    group_of = {}
+    for person, rels in photos.items():
+        mean = {g: sum(attrs[r][g] for r in rels) / len(rels) for g in LFW_GROUPS}
+        best = max(mean, key=mean.get)
+        if mean[best] > 0:
+            group_of[person] = best
+    (out / "pairs").mkdir(parents=True, exist_ok=True)
+    stats = {}
+    for g in LFW_GROUPS:
+        people = sorted(p for p, gg in group_of.items() if gg == g)
+        if len(people) < 2:
+            continue
+        link = out / "images" / g
+        link.parent.mkdir(parents=True, exist_ok=True)
+        if not link.exists():
+            link.symlink_to(lfw_dir.resolve(), target_is_directory=True)
+        genuine = []
+        for p in people:
+            rels = photos[p][:max_per_person]
+            genuine += [(a, b, 1) for i, a in enumerate(rels) for b in rels[i + 1:]]
+        n_imp = max(impostor_ratio * len(genuine), 2000)
+        impostor, seen = [], set()
+        attempts = 0
+        while len(impostor) < n_imp and attempts < n_imp * 20:
+            attempts += 1
+            p1, p2 = rng.sample(people, 2)
+            a, b = rng.choice(photos[p1][:max_per_person]), rng.choice(photos[p2][:max_per_person])
+            if (a, b) not in seen:
+                seen.add((a, b))
+                impostor.append((a, b, 0))
+        (out / "pairs" / f"{g}.txt").write_text("".join(f"{a} {b} {y}\n" for a, b, y in genuine + impostor))
+        stats[g] = {"people": len(people), "genuine": len(genuine), "impostor": len(impostor)}
+    (out / "PROXY_LABELS").write_text(
+        "Groups come from LFW attribute classifier scores (Kumar et al. 2009), not self-reported\n"
+        "identity, and LFW is heavily skewed. Report results from this dataset as PROXY results.\n")
+    return out, stats
+
+
 def synthetic(out: str | Path, groups=("A", "B", "C", "D"), ids: int = 40, per_id: int = 4,
               noise=(50, 62, 75, 90), seed: int = 0) -> Path:
     """SYNTHETIC stand-in so the pipeline can run before real data arrives. Not faces:
