@@ -147,10 +147,13 @@ def from_lfw(lfw_dir: str | Path, attributes: str | Path, out: str | Path, max_p
              impostor_ratio: int = 5, seed: int = 0) -> tuple[Path, dict]:
     """Convert LFW + Columbia attribute scores to Glare format, as a PROXY for RFW.
 
-    Each PERSON gets one group: the highest mean attribute score across their photos among
-    Asian/Black/Indian/White (people with no positive score are left out). These are a
-    classifier's guesses, not self-reported identity, which is why results from this
-    converter are labelled proxy results.
+    Group rule: the scores are SVM distances, and Columbia's docs say magnitudes must
+    not be compared across attributes. So only the SIGN is used (positive = predicted
+    present). A person's sign per group is the sign of their mean score over their photos,
+    and they get a group only if exactly ONE of Asian/Black/Indian/White is positive.
+    Everyone else (none or several positive) is left out and counted as 'ambiguous'.
+    These are a classifier's guesses, not self-reported identity, which is why results
+    from this converter are labelled proxy results.
 
     LFW's official pairs file has only 3,000 impostor pairs, too few to calibrate a
     threshold at a 1e-3 false-match rate per group. So, as is standard for this kind of
@@ -169,12 +172,13 @@ def from_lfw(lfw_dir: str | Path, attributes: str | Path, out: str | Path, max_p
     for rel in sorted(attrs):
         if (lfw_dir / rel).exists():
             photos.setdefault(rel.split("/")[0], []).append(rel)
-    group_of = {}
+    group_of, ambiguous = {}, 0
     for person, rels in photos.items():
-        mean = {g: sum(attrs[r][g] for r in rels) / len(rels) for g in LFW_GROUPS}
-        best = max(mean, key=mean.get)
-        if mean[best] > 0:
-            group_of[person] = best
+        positive = [g for g in LFW_GROUPS if sum(attrs[r][g] for r in rels) > 0]
+        if len(positive) == 1:
+            group_of[person] = positive[0]
+        else:
+            ambiguous += 1
     (out / "pairs").mkdir(parents=True, exist_ok=True)
     stats = {}
     for g in LFW_GROUPS:
@@ -201,6 +205,7 @@ def from_lfw(lfw_dir: str | Path, attributes: str | Path, out: str | Path, max_p
                 impostor.append((a, b, 0))
         (out / "pairs" / f"{g}.txt").write_text("".join(f"{a} {b} {y}\n" for a, b, y in genuine + impostor))
         stats[g] = {"people": len(people), "genuine": len(genuine), "impostor": len(impostor)}
+    stats["_ambiguous_people_left_out"] = ambiguous
     (out / "PROXY_LABELS").write_text(
         "Groups come from LFW attribute classifier scores (Kumar et al. 2009), not self-reported\n"
         "identity, and LFW is heavily skewed. Report results from this dataset as PROXY results.\n")

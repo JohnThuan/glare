@@ -22,10 +22,12 @@ def test_lfw_conversion(tmp_path):
         "Ann_Lee": (3, {"Asian": 1.5}), "Bo_Chen": (2, {"Asian": 0.8}),
         "Cara_Diaz": (12, {"White": 2.0}), "Dan_Ross": (2, {"White": 0.5}),
         "Eve_Nobody": (2, {}),  # no positive score: left out
+        "Fay_Both": (2, {"Asian": 0.4, "White": 3.0}),  # two positive: ambiguous, left out
     })
     attrs = read_lfw_attributes(tmp_path / "attrs.txt")
     assert attrs["Ann_Lee/Ann_Lee_0001.jpg"]["Asian"] == 1.5
     out, stats = from_lfw(tmp_path / "lfw", tmp_path / "attrs.txt", tmp_path / "out", max_per_person=10)
+    assert stats.pop("_ambiguous_people_left_out") == 2  # Eve (none) and Fay (two)
     assert set(stats) == {"Asian", "White"}
     assert stats["Asian"]["genuine"] == 3 + 1          # C(3,2) + C(2,2)
     assert stats["White"]["genuine"] == 45 + 1         # capped at 10 photos: C(10,2) + C(2,2)
@@ -36,5 +38,7 @@ def test_lfw_conversion(tmp_path):
             assert same == bool(y)                     # impostors are always different people
         assert sum(1 for *_, y in pairs if not y) == stats[g]["impostor"] >= 1
         assert (out / "images" / g / pairs[0][0]).exists()  # symlinked images resolve
-    assert "Eve_Nobody" not in (out / "pairs" / "White.txt").read_text()
+    for g in ("Asian", "White"):
+        text = (out / "pairs" / f"{g}.txt").read_text()
+        assert "Eve_Nobody" not in text and "Fay_Both" not in text
     assert (out / "PROXY_LABELS").exists()

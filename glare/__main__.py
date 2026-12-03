@@ -61,8 +61,10 @@ def main(argv=None) -> None:
     elif a.cmd == "lfw":
         out, stats = D.from_lfw(a.lfw_dir, a.attributes, a.out)
         print("wrote", out)
+        left_out = stats.pop("_ambiguous_people_left_out", 0)
         for g, st in stats.items():
             print(f"  {g:7s} {st['people']:5d} people  {st['genuine']:6d} genuine  {st['impostor']:6d} impostor pairs")
+        print(f"  left out: {left_out} people with no single clear group")
         print("Groups are PROXY labels (attribute classifier scores). Label results accordingly.")
     elif a.cmd == "sweep":
         from glare.sweep import run
