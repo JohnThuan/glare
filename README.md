@@ -1,39 +1,41 @@
 # Glare
 
-**What AI hiring sees when the lights change.**
+I built this for the Isenberg AI ethics case competition. The case asked whether a company
+should use facial recognition in hiring. Instead of arguing from articles, I wanted to run the
+models myself and see where they break.
 
-Glare is an audit harness and a real-time serving stack for facial recognition in hiring.
-It answers the question a board actually has to decide, *should we use facial recognition
-when we hire?*, with measurements instead of opinions.
+Glare has two halves:
 
-**Headline results** (details and caveats: [RESULTS_LFW.md](RESULTS_LFW.md))
+1. An audit harness that measures error rates per demographic group, and checks whether
+   making a model faster (FP16, INT8) changes who it fails on.
+2. A small but realistic serving stack (browser demo, Python gateway, C++/CUDA inference
+   worker) so the audit runs on the kind of system a company would actually deploy.
 
-- **One "neutral" threshold isn't neutral.** On 76K real face pairs (LFW, *proxy* demographic
-  labels), Asian impostors were falsely accepted **~4x as often** as White ones at a single
-  shared threshold (16/4,915 vs 46/56,745, p = 2e-5). 89% of the pairs that set the threshold
-  were White.
-- **Speed tricks didn't change it.** FP16, INT8 and INT8 calibration-set choice moved the
-  disparity by noise-level amounts: the gap lives in the model and threshold, not in the optimization.
-- **Facial "analysis" scores the camera.** The same neutral face scored 27/100 under a dim lamp
-  and 43 with glasses on a vendor-style affect score.
-- **We audited our own audit.** The first run showed a large false-reject gap (6.7% vs 1.8%).
-  It was our bug (picking a bystander's face in group photos); fixed, it fell from 4.87 to 0.39 points.
+## Results so far
+
+Full numbers and caveats are in [RESULTS_LFW.md](RESULTS_LFW.md).
+
+I used LFW with Columbia's attribute scores for demographic labels. Those labels are a
+classifier's guesses, not self-reported, so treat everything below as a proxy result.
+
+- At one shared match threshold, Asian impostor pairs were falsely accepted about 4x as often
+  as White ones: 16 of 4,915 vs 46 of 56,745 (Fisher's exact p = 2e-5). The threshold is
+  basically tuned on White faces, since 89% of the impostor pairs are White.
+- FP16, INT8, and changing the INT8 calibration set barely moved that gap. The bias is in the
+  model and the threshold, not in the speed optimizations.
+- Emotion scoring mostly measures the camera. The same neutral face scored 27/100 under a dim
+  lamp and 43 with glasses on.
+- My first run showed a big false-reject gap (6.7% vs 1.8%). That was my bug: in group photos
+  I was picking the biggest face, which was sometimes a bystander. After the fix the gap went
+  from 4.87 points to 0.39. More on this in RESULTS_LFW.md.
 
 ![False-accept rate by group](results/lfw_fmr.png)
 
-| Board question | How Glare answers it |
-|---|---|
-| Does facial *analysis* (emotion/"enthusiasm" scoring) work? | Lamp test: same face, different lighting/camera/glasses → the score moves. A neutral face swings **27 → 43** (out of 100) from capture conditions alone, and "anger" nearly doubles under a dim lamp (0.21 → 0.39). |
-| Is face *verification* fair? | One threshold for everyone, false-reject rate per demographic group with bootstrap CIs, on Racial Faces in the Wild. |
-| What does making it fast cost? | Speed-vs-fairness sweep: backbone × precision (FP32/FP16/INT8) × INT8 calibration method × **calibration-set composition** × input resolution → a Pareto chart. |
-| Can we run it at our scale? | Real-time serving stack: dynamic GPU batching, a fused CUDA preprocessing kernel, TensorRT, load-tested with an open-loop generator. |
-| Can we do it without storing faces? | On-device verification in the browser (WebGPU/WASM): **0 bytes leave the device.** Server mode keeps templates encrypted, memory-only, auto-deleted, with a tamper-evident audit log. |
+What I recommended to the board: don't use facial analysis (emotion, "enthusiasm") at all.
+Identity verification can be OK, but only with consent, only on-device, never auto-rejecting
+anyone (a person reviews it instead), and only after a per-group audit like this one.
 
-**The recommendation it supports:** no to facial analysis; a narrow yes to
-consent-based, on-device identity verification that never auto-rejects (it hands
-off to a human), and only in a configuration the sweep shows is fair.
-
-## Architecture
+## How it fits together
 
 ```
   candidate's browser                         server (only in "server mode")
@@ -45,106 +47,92 @@ off to a human), and only in a configuration the sweep shows is fair.
  │ on device, sends nothing │               │ human-review handoff │        │ CUDA preprocess → TensorRT│
  └──────────────────────────┘               └──────────────────────┘        └──────────────────────────┘
 
- research harness (Python): datasets → model variants (fp32/fp16/int8, calibration sets)
-                            → latency + per-group false rejects → Pareto chart → board table
+ audit harness (Python): datasets → model variants (fp32/fp16/int8, calibration sets)
+                         → latency + per-group error rates → charts
 ```
 
-## Language choices (and the measurements behind them)
+In edge mode nothing leaves the browser. In server mode, face templates are encrypted, kept
+only in memory, and deleted after a timeout. Every decision goes into a hash-chained audit log
+that refuses to store biometric data.
 
-| Part | Language | Why |
-|---|---|---|
-| Experiments | Python | The ML tooling lives there; nothing to gain elsewhere. |
-| Inference worker | **C++ / CUDA**, with a Python twin | TensorRT and CUDA kernels are native C++. Kept only because it *measured* better (below). |
-| Gateway | Python (FastAPI) | ~3k small messages/s at 1,000 candidates is easy for async Python; the bottleneck is the GPU, not here. |
-| Browser | TypeScript + onnxruntime-web | The only option in a browser. |
+## Why C++ for the worker
 
-The C++ worker had to earn its place against a Python worker with the same protocol
-and batching policy, under the same load (simulated GPU, 2-vCPU box shared with the
-load generator, so treat these as indicative; `scripts/gpu_run.sh` repeats it on a GPU):
+Most of this is Python because that's where the ML tooling is. The worker is the exception,
+and I only kept the C++ version because it beat a Python worker that uses the same protocol
+and batching logic:
 
 | | C++ worker | Python worker |
 |---|---|---|
-| Preprocessing on the GPU (real deployment): max load at p99 < 50 ms | **5,000 req/s** | 4,000 req/s |
+| Max load at p99 < 50 ms, preprocessing on GPU | **5,000 req/s** | 4,000 req/s |
 | p99 latency at 4,000 req/s | **9.9 ms** | 20.8 ms |
-| Preprocessing on the CPU: max load at p99 < 50 ms | 2,000 req/s | **3,000 req/s** |
+| Max load at p99 < 50 ms, preprocessing on CPU | 2,000 req/s | **3,000 req/s** |
 
-The C++ worker nearly saturates the simulated GPU (~6,000 faces/s at batch 32);
-Python's runtime caps at ~75% of it. But hand-written C++ preprocessing lost to
-OpenCV called from Python (150 vs 52 µs/face): the GPU kernel is what makes C++
-win, not "C++ is fast". See [DESIGN.md](DESIGN.md) for these and other findings.
+These ran on a 2-vCPU box with a simulated GPU, so they're indicative only. The last row
+surprised me: my hand-written C++ preprocessing was slower than OpenCV called from Python
+(150 vs 52 µs per face). C++ only wins once preprocessing moves into the CUDA kernel.
+[DESIGN.md](DESIGN.md) covers this and the other things that didn't go as expected.
 
-## Quick start (CPU, no GPU needed)
+## Running it
+
+CPU only, no GPU needed:
 
 ```bash
 pip install -r requirements-dev.txt
-python -m glare fetch                       # models (~350 MB) + patches
-python -m pytest -q tests                   # 21 Python tests (incl. C++ worker if built)
+python -m glare fetch                       # downloads models (~350 MB)
+python -m pytest -q tests
 
-# C++ worker + its tests (ASan/UBSan: add -DGLARE_SANITIZE=ON)
+# C++ worker and its tests (add -DGLARE_SANITIZE=ON for ASan/UBSan)
 cmake -S worker/cpp -B worker/cpp/build && cmake --build worker/cpp/build -j
 (cd worker/cpp/build && ctest)
 
-# research pipeline on synthetic data (real data: request RFW, then `python -m glare rfw ...`)
-python -m glare synthetic data/synth
-python -m glare sweep data/synth --out results/synth.jsonl
-python -m glare report results/synth.jsonl --web
-
-# the demo
+# demo
 (cd web && npm install && npm run build)
 python -m glare.serving.worker --backend ort --model models/buffalo_s/w600k_mbf.onnx --port 7071 &
 GLARE_WORKER=127.0.0.1:7071 uvicorn glare.gateway.app:app --port 8000
-# open http://localhost:8000
+# then open http://localhost:8000
 ```
 
-On a GPU: `scripts/gpu_run.sh` (TensorRT container; about an hour and ~$1 on a rented A10G/L4).
-
-### Real faces tonight, no access request: LFW as a proxy
-
-RFW needs an access request. Until then, Labeled Faces in the Wild plus Columbia's LFW
-attribute scores give real verification numbers with **proxy** demographic labels:
+To reproduce the LFW results, download LFW and `lfw_attributes.txt` (Kumar et al., Columbia):
 
 ```bash
-# download LFW (deep-funneled or plain) and lfw_attributes.txt (Kumar et al., Columbia)
 python -m glare lfw path/to/lfw path/to/lfw_attributes.txt data/lfw
 python -m glare sweep data/lfw --out results/lfw.jsonl --only mbf_fp32 mbf_fp16 mbf_int8_minmax_calib-balanced
 python -m glare report results/lfw.jsonl --web
 ```
 
-Caveats that travel with every LFW number: groups are a classifier's guesses, not
-self-reported identity; LFW is mostly white, mostly men, mostly well-lit celebrity photos, so
-the smaller groups get wide confidence intervals. Charts are labelled as proxy results.
+There's also `python -m glare synthetic` for testing the pipeline without real faces. Charts
+from synthetic data are stamped SYNTHETIC.
 
-## What's measured vs. pending
+For a GPU, `scripts/gpu_run.sh` runs everything in the TensorRT container. It takes about an
+hour on a rented A10G or L4.
 
-- **Done and tested:** every component above; C++ ↔ Python ↔ reference preprocessing parity
-  (C++ within 4e-5 of the Python reference, 0.005 grey levels); the gateway end to end with a real face model;
-  the browser demo end to end in Chrome (fake webcam), zero console errors.
-- **Proxy results on real faces:** [RESULTS_LFW.md](RESULTS_LFW.md). On LFW, Asian impostors are
-  falsely accepted ~4x as often as White ones at one shared threshold (p = 2e-5), already in the
-  FP32 model; FP16/INT8/calibration choices did not measurably change it. RFW, once access is
-  granted, gives non-proxy numbers. **Every chart from synthetic data is stamped
-  SYNTHETIC** and LFW charts say "proxy". Don't present either as a final finding.
-- **Pending a GPU:** TensorRT latency, the CUDA kernel on hardware (it compiles to PTX for
-  sm_80 here), and the C++ vs Python run on real hardware.
-- **Not implemented:** liveness / presentation-attack detection. Use a certified vendor (ISO
-  30107-3 tested); the demo's "hold up a photo" works only because a printed photo matches
-  poorly, which is not a security control.
+## What's done and what isn't
+
+- Done: every piece above, with tests. The C++, Python and reference preprocessing agree to
+  within 4e-5. The gateway and browser demo work end to end.
+- Not run yet: the GPU parts (TensorRT latency, the CUDA kernel on real hardware). I don't
+  have a GPU; the kernel compiles to PTX for sm_80, but I haven't benchmarked it.
+- Would make the numbers stronger: RFW (Racial Faces in the Wild), which has real demographic
+  labels but needs an access request. LFW is mostly White, mostly male, well-lit celebrity
+  photos, so the smaller groups have wide confidence intervals and Indian faces had too few
+  pairs to include.
+- Not built on purpose: liveness / anti-spoofing. Use a certified vendor (ISO 30107-3) for
+  that. The demo rejecting a held-up photo is luck, not security.
 
 ## Layout
 
 ```
-glare/            research harness: align, models, variants, sweep, metrics, robustness, report
+glare/            audit harness: align, models, variants, sweep, metrics, robustness, report
 glare/serving/    worker protocol, Python worker, client, open-loop load generator
-glare/gateway/    FastAPI gateway: consent, encrypted TTL templates, audit chain, decisions
+glare/gateway/    FastAPI gateway: consent, encrypted templates, audit log, decisions
 worker/cpp/       C++ worker: batcher, protocol, CPU + CUDA preprocessing, TensorRT pipeline, tests
 web/              browser demo (TypeScript): lamp test, on-device verify, speed dial
 scripts/          gpu_run.sh
 tests/            Python tests
 ```
 
-## Data and ethics notes
+## Notes
 
-- Test faces are scikit-image's public-domain samples (the NASA astronaut portrait and "cameraman").
-- RFW and FairFace are research datasets with their own access terms; request them, don't scrape.
-- The emotion model is used only to *show* instability. Glare never scores candidates.
-- Synthetic results are watermarked. Real results should be reported with their confidence intervals.
+- The demo's sample faces are public-domain images from scikit-image.
+- The emotion model is only there to show how unstable it is. Glare never scores candidates.
+- Datasets like RFW and FairFace have their own terms. Request access; don't scrape them.
