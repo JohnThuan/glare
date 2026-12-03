@@ -40,9 +40,10 @@ def chart(rows: list[dict], out: str | Path, batch: str = "1", synthetic: bool =
     ax.plot([r["latency"]["batches"][batch]["p50_ms"] for r in fr],
             [r["verification"]["fnmr_gap"] * 100 for r in fr], color="black", lw=1, zorder=2)
     ax.set_xscale("log")
+    ax.set_ylim(bottom=0)  # never zoom in: a few-pair difference must look small
     ax.set_xlabel(f"latency per frame, p50 (ms, batch {batch}, log scale)  →  slower")
     ax.set_ylabel("false-reject gap between groups (percentage points)  →  less fair")
-    title = "Every speedup has a fairness cost: who pays it?"
+    title = "Speed vs. fairness gap, per configuration"
     sub = ("\nSYNTHETIC DATA: pipeline demo, not a finding" if synthetic else
            "\nLFW with PROXY demographic labels (attribute classifier scores)" if proxy else "")
     ax.set_title(title + sub, fontsize=11)
@@ -92,3 +93,40 @@ def dial_json(rows: list[dict], batch: str = "1", synthetic: bool = False, hardw
             "gap": v["fnmr_gap"], "pareto": r["config"]["name"] in front,
         })
     return {"synthetic": synthetic, "target_fmr": rows[0]["verification"]["target_fmr"], "rows": out}
+
+
+def fmr_chart(rows: list[dict], out: str | Path, synthetic: bool = False, proxy: bool = False) -> Path:
+    """False-ACCEPT rate by group for each config, with raw counts on the bars. On easy data
+    (LFW) false rejects are ~0 for everyone, and the disparity shows up here instead."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import numpy as np
+
+    groups = [g["group"] for g in rows[0]["verification"]["groups"]]
+    shades = ["#000000", "#777777", "#bbbbbb", "#dddddd"]
+    fig, ax = plt.subplots(figsize=(10, 5), dpi=160)
+    x = np.arange(len(rows))
+    w = 0.8 / len(groups)
+    for i, g in enumerate(groups):
+        vals, labels = [], []
+        for r in rows:
+            gg = next(v for v in r["verification"]["groups"] if v["group"] == g)
+            vals.append(gg["fmr"] * 100)
+            labels.append(f"{round(gg['fmr'] * gg['n_impostor'])}")
+        bars = ax.bar(x + (i - (len(groups) - 1) / 2) * w, vals, w, label=g, color=shades[i % 4], edgecolor="black", lw=0.5)
+        for b, lab in zip(bars, labels):
+            ax.text(b.get_x() + b.get_width() / 2, b.get_height(), lab, ha="center", va="bottom", fontsize=6)
+    ax.set_xticks(x, [r["config"]["name"].replace("_", " ").replace("mbf ", "") for r in rows], rotation=25, ha="right", fontsize=7)
+    ax.set_ylabel("false accepts: different people matched (%)")
+    sub = ("\nSYNTHETIC DATA" if synthetic else "\nLFW, PROXY demographic labels" if proxy else "")
+    ax.set_title("Who gets impersonated? False-accept rate by group at one shared threshold" + sub, fontsize=10)
+    ax.text(0.99, 0.98, "numbers on bars = false-accept count", transform=ax.transAxes, ha="right", va="top", fontsize=7, color="#555")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False, fontsize=8)
+    fig.tight_layout()
+    out = Path(out)
+    fig.savefig(out)
+    plt.close(fig)
+    return out

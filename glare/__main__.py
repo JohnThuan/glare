@@ -91,10 +91,11 @@ def main(argv=None) -> None:
         synthetic = any(Path(a.results).parent.glob("SYNTHETIC")) or "synth" in a.results
         proxy = "lfw" in Path(a.results).name
         png = R.chart(rows, Path(a.results).with_suffix(".png"), a.batch, synthetic, proxy)
+        fmr_png = R.fmr_chart(rows, Path(a.results).with_name(Path(a.results).stem + "_fmr.png"), synthetic, proxy)
         md = Path(a.results).with_suffix(".md")
         md.write_text(R.table(rows, a.batch) + "\n")
         print(R.table(rows, a.batch))
-        print("\nchart:", png, "\ntable:", md)
+        print("\nchart:", png, "\nfalse-accept chart:", fmr_png, "\ntable:", md)
         if a.web:
             import shutil
 

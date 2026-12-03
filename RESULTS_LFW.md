@@ -16,6 +16,9 @@ pairs within each group. Indian left out: only 35 same-person pairs.
 
 ## What we found
 
+![False-accept rate by group](results/lfw_fmr.png)
+![Speed vs false-reject gap](results/lfw.png)
+
 | Config | Size | CPU p50 | False rejects A / B / W | False accepts A / B / W | Asian vs White false accepts |
 |---|---|---|---|---|---|
 | FP32 | 13.6 MB | 23.8 ms | 0.20 / 0.00 / 0.39 % | 0.326 / 0.050 / 0.081 % | **4.0x** (p = 2.0e-5) |
