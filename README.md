@@ -2,9 +2,24 @@
 
 **What AI hiring sees when the lights change.**
 
-Glare is an audit harness and a reference system for facial recognition in hiring.
-It answers the question a board actually has to decide, *should we use facial
-recognition when we hire?*, with measurements instead of opinions:
+Glare is an audit harness and a real-time serving stack for facial recognition in hiring.
+It answers the question a board actually has to decide, *should we use facial recognition
+when we hire?*, with measurements instead of opinions.
+
+**Headline results** (details and caveats: [RESULTS_LFW.md](RESULTS_LFW.md))
+
+- **One "neutral" threshold isn't neutral.** On 76K real face pairs (LFW, *proxy* demographic
+  labels), Asian impostors were falsely accepted **~4x as often** as White ones at a single
+  shared threshold (16/4,915 vs 46/56,745, p = 2e-5). 89% of the pairs that set the threshold
+  were White.
+- **Speed tricks didn't change it.** FP16, INT8 and INT8 calibration-set choice moved the
+  disparity by noise-level amounts: the gap lives in the model and threshold, not in the optimization.
+- **Facial "analysis" scores the camera.** The same neutral face scored 27/100 under a dim lamp
+  and 43 with glasses on a vendor-style affect score.
+- **We audited our own audit.** The first run showed a large false-reject gap (6.7% vs 1.8%).
+  It was our bug (picking a bystander's face in group photos); fixed, it fell from 4.87 to 0.39 points.
+
+![False-accept rate by group](results/lfw_fmr.png)
 
 | Board question | How Glare answers it |
 |---|---|
