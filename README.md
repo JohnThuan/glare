@@ -1,17 +1,16 @@
 # Glare
 
-I built this for the Isenberg AI ethics case competition. The case asked whether a company
-should use facial recognition in hiring. Instead of arguing from articles, I wanted to run the
-models myself and see where they break.
+
+Glare is a project built for determining whether or not companies should use facial recognition in hiring.
 
 Glare has two halves:
 
 1. An audit harness that measures error rates per demographic group, and checks whether
    making a model faster (FP16, INT8) changes who it fails on.
-2. A small but realistic serving stack (browser demo, Python gateway, C++/CUDA inference
-   worker) so the audit runs on the kind of system a company would actually deploy.
+2. A small realistic serving stack (browser demo, Python gateway, C++/CUDA inference
+   worker) so the audit runs a realistic system that companies might run.
 
-## Results so far
+## Results 
 
 Full numbers and caveats are in [RESULTS_LFW.md](RESULTS_LFW.md).
 
@@ -30,10 +29,6 @@ classifier's guesses, not self-reported, so treat everything below as a proxy re
   from 4.87 points to 0.39. More on this in RESULTS_LFW.md.
 
 ![False-accept rate by group](results/lfw_fmr.png)
-
-What I recommended to the board: don't use facial analysis (emotion, "enthusiasm") at all.
-Identity verification can be OK, but only with consent, only on-device, never auto-rejecting
-anyone (a person reviews it instead), and only after a per-group audit like this one.
 
 ## How it fits together
 
