@@ -11,3 +11,5 @@ __pycache__/
 .pytest_cache/
 *.plan
 .env
+results/*_scores/
+results/ci/

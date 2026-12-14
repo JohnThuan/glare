@@ -149,6 +149,7 @@ def main(argv=None):
     ap.add_argument("--backend", choices=["sim", "ort"], default="sim")
     ap.add_argument("--model", default="models/buffalo_l/w600k_r50.onnx")
     ap.add_argument("--gpu", action="store_true")
+    ap.add_argument("--fp16", action="store_true", help="let TensorRT run FP16 (same as the C++ worker's --fp16)")
     ap.add_argument("--max-batch", type=int, default=32)
     ap.add_argument("--max-wait-us", type=int, default=2000)
     ap.add_argument("--max-queue", type=int, default=4096)
@@ -164,6 +165,10 @@ def main(argv=None):
         pipes = [SimPipeline(a.sim_base_us, a.sim_per_item_us, a.sim_preprocess == "gpu") for _ in range(a.pipelines)]
     else:
         prov = ["TensorrtExecutionProvider", "CUDAExecutionProvider", "CPUExecutionProvider"] if a.gpu else None
+        if a.fp16:
+            import os
+
+            os.environ["GLARE_TRT_FP16"] = "1"
         pipes = [OrtPipeline(a.model, prov) for _ in range(a.pipelines)]
     try:
         asyncio.run(serve(Worker(pipes, a.max_batch, a.max_wait_us, a.max_queue), a.host, a.port))

@@ -7,6 +7,7 @@ on CUDA/TensorRT on a GPU box, and in the browser (onnxruntime-web).
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 
 import numpy as np
@@ -21,7 +22,30 @@ def session(path: str | Path, providers: list[str] | None = None, threads: int =
     opts.log_severity_level = 3  # errors only
     if threads:
         opts.intra_op_num_threads = threads
-    return ort.InferenceSession(str(path), opts, providers=providers or ["CPUExecutionProvider"])
+    return ort.InferenceSession(str(path), opts, providers=_with_trt_options(path, providers or ["CPUExecutionProvider"]))
+
+
+def _with_trt_options(path: str | Path, providers: list) -> list:
+    """TensorRT builds an engine for exact input shapes. Without a profile, every new batch size
+    (1, 8, 32, then a leftover 7) means a rebuild mid-run, which is slow and can fail. One profile
+    covering batch 1..32, plus an on-disk engine cache, means one build per model."""
+    if "TensorrtExecutionProvider" not in providers:
+        return providers
+    import onnx
+
+    inp = onnx.load(str(path), load_external_data=False).graph.input[0]
+    c, h, w = (d.dim_value for d in inp.type.tensor_type.shape.dim[1:])
+    if not (c and h and w):
+        return providers  # not a fixed-size image model (the detector): let TensorRT handle it
+    shape = lambda n: f"{inp.name}:{n}x{c}x{h}x{w}"
+    fp16 = os.environ.get("GLARE_TRT_FP16") == "1"
+    # separate caches per precision: ORT reuses a cached engine without checking the fp16 setting
+    cache = Path(path).resolve().parent.parent / "artifacts" / ("trt_cache_fp16" if fp16 else "trt_cache")
+    cache.mkdir(parents=True, exist_ok=True)
+    trt = {"trt_profile_min_shapes": shape(1), "trt_profile_opt_shapes": shape(32), "trt_profile_max_shapes": shape(32),
+           "trt_engine_cache_enable": True, "trt_engine_cache_path": str(cache), "trt_fp16_enable": fp16,
+           "trt_max_workspace_size": 2 << 30}  # 2 GB: the default can exhaust RAM on a laptop/WSL
+    return [("TensorrtExecutionProvider", trt) if p == "TensorrtExecutionProvider" else p for p in providers]
 
 
 @dataclass

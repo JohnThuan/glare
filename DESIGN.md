@@ -97,7 +97,24 @@ calibration sets were 1-3 false accepts. A harder, balanced set (RFW) is the rea
 | Unfair false rejects can't cost someone the job | No auto-reject: after 8 consecutive low frames, status becomes `needs_review` (sticky; only a person clears it). Decisions use the median of 5 frames |
 | Minimize what the GPU tier sees | Browser detects; gateway sends only a ≤192 px face crop and the alignment matrix |
 
-## 6. Things deliberately not built
+## 6. Fairness gate (`glare gate`)
+
+A speed change (FP16, INT8, a smaller backbone) only ships if no group gets measurably worse,
+the same way a change that blew the p99 budget wouldn't ship. Each config is compared with its
+backbone's FP32 model, both at their own threshold calibrated to the same false-match rate.
+
+- **McNemar, not a two-sample test.** Both configs score the *same* pairs, so most pairs get
+  the same decision from both and carry no information. Only the flips matter: pairs the new
+  config gets wrong that the old one got right, and the reverse. A two-sample test throws that
+  pairing away and needs far more data to see the same change.
+- **Two conditions to fail:** the error count rose by more than 10% (and by at least 2), *and*
+  the flips are unlikely to be a coin toss (one-sided exact test, Bonferroni over every
+  group x error type). Significance alone blocks changes too small to matter on big datasets;
+  size alone blocks noise on small ones.
+- Raw scores are saved per config (`results/<run>_scores/*.npz`) so the gate and the browser
+  threshold explorer can recompute errors at any threshold without re-running models.
+
+## 7. Things deliberately not built
 
 - **Liveness / anti-spoofing.** Hard to do credibly in a student project; use an ISO 30107-3
   tested vendor. Documented, not faked.

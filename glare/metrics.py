@@ -11,6 +11,7 @@ FMR  (false match rate):     an impostor wrongly accepted.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -42,6 +43,9 @@ class GroupResult:
     fnmr: float
     fmr: float
     fnmr_ci: tuple[float, float]
+    fmr_ci: tuple[float, float] = (float("nan"), float("nan"))
+    false_rejects: int = 0
+    false_accepts: int = 0
 
 
 @dataclass
@@ -49,6 +53,7 @@ class VerificationReport:
     threshold: float
     target_fmr: float
     groups: list[GroupResult] = field(default_factory=list)
+    ci_method: str = "wilson"
 
     @property
     def fnmr_gap(self) -> float:
@@ -77,7 +82,76 @@ class VerificationReport:
             "fmr_ratio": self.fmr_ratio,
             "worst_group": self.worst_group(),
             "groups": [g.__dict__ for g in self.groups],
+            "ci_method": self.ci_method,
         }
+
+
+def wilson_ci(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% interval for a rate of k errors out of n. Unlike the textbook p +- 1.96*SE it
+    stays sensible at 0 errors, which is most groups' false-accept count at FMR 1e-3."""
+    if n == 0:
+        return (float("nan"), float("nan"))
+    p = k / n
+    d = 1 + z * z / n
+    mid = (p + z * z / (2 * n)) / d
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return (max(0.0, mid - half), min(1.0, mid + half))
+
+
+def person_ci(errors: np.ndarray, people: np.ndarray, n_boot: int = 2000, seed: int = 0) -> tuple[float, float]:
+    """95% interval for an error rate when pairs come in clumps per person.
+
+    One person contributes ~9 genuine pairs, and if their face is hard, all 9 tend to fail
+    together. Treating those as 9 independent coin flips (Wilson) makes intervals too narrow.
+    So resample PEOPLE with replacement, keep each person's pairs together, recompute the
+    rate, and take the 2.5th/97.5th percentiles. Impostor pairs are clustered by their first
+    person, which captures most of the dependence (a two-way bootstrap would be stricter)."""
+    errors = np.asarray(errors, bool)
+    if not len(errors):
+        return (float("nan"), float("nan"))
+    ids, inv = np.unique(people, return_inverse=True)
+    err_per = np.bincount(inv, weights=errors, minlength=len(ids))
+    n_per = np.bincount(inv, minlength=len(ids)).astype(float)
+    rng = np.random.default_rng(seed)
+    draws = rng.integers(0, len(ids), size=(n_boot, len(ids)))
+    rates = err_per[draws].sum(1) / n_per[draws].sum(1)
+    lo, hi = np.percentile(rates, [2.5, 97.5])
+    return (float(lo), float(hi))
+
+
+def paired_rate_diff(err_a: np.ndarray, people_a: np.ndarray, err_b: np.ndarray, people_b: np.ndarray,
+                     n_boot: int = 2000, seed: int = 0) -> dict:
+    """Rate in condition b minus rate in condition a, for the SAME people measured twice
+    (bright vs low light). Resampling people jointly keeps each person's two conditions
+    together, so their own difficulty cancels out and only the condition's effect is left."""
+    shared = np.intersect1d(people_a, people_b)
+    ids = {p: i for i, p in enumerate(shared)}
+
+    def per_person(err, ppl):
+        keep = np.isin(ppl, shared)
+        idx = np.array([ids[p] for p in ppl[keep]], dtype=int)
+        return (np.bincount(idx, weights=np.asarray(err, bool)[keep], minlength=len(shared)),
+                np.bincount(idx, minlength=len(shared)).astype(float))
+
+    ea, na = per_person(err_a, people_a)
+    eb, nb = per_person(err_b, people_b)
+    rng = np.random.default_rng(seed)
+    draws = rng.integers(0, len(shared), size=(n_boot, len(shared)))
+    diffs = eb[draws].sum(1) / nb[draws].sum(1) - ea[draws].sum(1) / na[draws].sum(1)
+    lo, hi = np.percentile(diffs, [2.5, 97.5])
+    return {"people": len(shared), "rate_a": float(ea.sum() / na.sum()), "rate_b": float(eb.sum() / nb.sum()),
+            "diff": float(eb.sum() / nb.sum() - ea.sum() / na.sum()), "diff_ci": (float(lo), float(hi))}
+
+
+def mcnemar_p(worse: int, better: int) -> float:
+    """One-sided exact McNemar test on paired decisions. Two configs scored on the SAME pairs
+    only differ on the pairs where their decisions differ: `worse` = new config wrong where
+    the old one was right, `better` = the reverse. p = P(at least `worse` of those flips go
+    the bad way if each flip were a coin toss)."""
+    n = worse + better
+    if n == 0:
+        return 1.0
+    return min(1.0, sum(math.comb(n, i) for i in range(worse, n + 1)) / 2 ** n)
 
 
 def bootstrap_ci(values: np.ndarray, stat, n: int = 1000, alpha: float = 0.05, seed: int = 0) -> tuple[float, float]:
@@ -93,15 +167,26 @@ def bootstrap_ci(values: np.ndarray, stat, n: int = 1000, alpha: float = 0.05, s
 
 
 def verification_report(
-    scores: dict[str, tuple[np.ndarray, np.ndarray]], target_fmr: float = 1e-3, ci: bool = True
+    scores: dict[str, tuple[np.ndarray, np.ndarray]], target_fmr: float = 1e-3, ci: bool = True,
+    people: dict[str, tuple[np.ndarray, np.ndarray]] | None = None,
 ) -> VerificationReport:
-    """scores: group -> (genuine_scores, impostor_scores)."""
+    """scores: group -> (genuine_scores, impostor_scores).
+    people (optional): group -> (person id per genuine pair, person id per impostor pair).
+    With it, intervals resample people (person_ci); without it, Wilson on pairs."""
     pooled = np.concatenate([imp for _, imp in scores.values()])
     thr = threshold_at_fmr(pooled, target_fmr)
-    rep = VerificationReport(threshold=thr, target_fmr=target_fmr)
+    rep = VerificationReport(threshold=thr, target_fmr=target_fmr, ci_method="person bootstrap" if people else "wilson")
+    nan = (float("nan"),) * 2
     for g, (gen, imp) in scores.items():
-        interval = bootstrap_ci(gen, lambda v: np.mean(v < thr)) if ci else (float("nan"),) * 2
-        rep.groups.append(GroupResult(g, len(gen), len(imp), fnmr(gen, thr), fmr_at(imp, thr), interval))
+        gen_err, imp_err = np.asarray(gen) < thr, np.asarray(imp) >= thr
+        fr, fa = int(gen_err.sum()), int(imp_err.sum())
+        if not ci:
+            ci_fr = ci_fa = nan
+        elif people:
+            ci_fr, ci_fa = person_ci(gen_err, people[g][0]), person_ci(imp_err, people[g][1])
+        else:
+            ci_fr, ci_fa = wilson_ci(fr, len(gen)), wilson_ci(fa, len(imp))
+        rep.groups.append(GroupResult(g, len(gen), len(imp), fnmr(gen, thr), fmr_at(imp, thr), ci_fr, ci_fa, fr, fa))
     return rep
 
 

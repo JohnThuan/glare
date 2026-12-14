@@ -60,11 +60,12 @@ def test_single_threshold_exposes_group_gap():
     assert rep.fnmr_gap == pytest.approx(fn["hard"] - fn["easy"])
 
 
-def test_bootstrap_interval_contains_estimate():
+def test_interval_contains_estimate():
     rng = np.random.default_rng(3)
     rep = verification_report({"g": (rng.normal(0.5, 0.1, 2000), rng.normal(0, 0.1, 2000))}, 1e-2)
     g = rep.groups[0]
     assert g.fnmr_ci[0] <= g.fnmr <= g.fnmr_ci[1]
+    assert g.fmr_ci[0] <= g.fmr <= g.fmr_ci[1]
 
 
 def test_four_fifths_rule():

@@ -32,6 +32,11 @@ jobs:
       - name: Build the C++ worker (the serving tests run it against the Python worker)
         run: cmake -S worker/cpp -B worker/cpp/build && cmake --build worker/cpp/build -j
       - run: python -m pytest -q tests
+      - name: Fairness gate (synthetic data, so this checks the gate runs, not a finding)
+        run: |
+          python -m glare synthetic data/synth
+          python -m glare sweep data/synth --out results/ci/synth.jsonl --only mbf_fp32 mbf_fp16 --iters 3
+          python -m glare gate results/ci/synth.jsonl
 
   web:
     runs-on: ubuntu-latest

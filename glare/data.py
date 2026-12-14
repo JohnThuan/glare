@@ -229,6 +229,208 @@ def from_lfw(lfw_dir: str | Path, attributes: str | Path, out: str | Path, max_p
     return out, stats
 
 
+SKIN_BUCKETS = {1: "I-II", 2: "I-II", 3: "III-IV", 4: "III-IV", 5: "V-VI", 6: "V-VI"}
+
+
+def read_cc_metadata(path: str | Path) -> list[dict]:
+    """Casual Conversations annotation JSON -> [{subject, skin, gender, age, videos: [(relpath, dark)]}].
+
+    Expected shape (one entry per participant, keyed by id):
+        {"1140": {"label": {"age": "29", "gender": "Female", "skin-type": "3"},
+                  "files": ["1140/1140_00.MP4", ...], "dark_files": ["1140/1140_08.MP4"]}, ...}
+    Key names are matched loosely (anything with "skin", "gender", "age", "file", "dark") because
+    releases have differed. If your copy doesn't parse, the error prints one entry so you can see why."""
+    raw = json.loads(Path(path).read_text())
+    entries = raw.items() if isinstance(raw, dict) else ((str(e.get("subject_id", i)), e) for i, e in enumerate(raw))
+
+    def find(d: dict, word: str):
+        for k, v in d.items():
+            if word in k.lower().replace("_", "-"):
+                return v
+        return None
+
+    out = []
+    for sid, e in entries:
+        label = e.get("label", e)
+        skin, files, dark = find(label, "skin"), e.get("files") or find(e, "file"), set(e.get("dark_files") or find(e, "dark") or [])
+        if skin is None or not files:
+            sample = json.dumps({sid: e})[:400]
+            raise ValueError(f"can't read Casual Conversations metadata entry (need a skin type and a file list): {sample}")
+        digits = "".join(ch for ch in str(skin) if ch.isdigit())
+        if not digits:
+            continue  # unlabeled skin type
+        videos = [(f, f in dark) for f in files] + [(f, True) for f in sorted(dark) if f not in files]
+        out.append({"subject": str(sid), "skin": int(digits[0]), "gender": str(find(label, "gender") or ""),
+                    "age": str(find(label, "age") or ""), "videos": videos})
+    return out
+
+
+def extract_frames(video: Path, k: int) -> list[np.ndarray]:
+    """k frames spread across the middle 80% of a video (the start and end are often the
+    participant reaching for the camera)."""
+    import cv2
+
+    cap = cv2.VideoCapture(str(video))
+    n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    frames = []
+    for pos in np.linspace(0.1 * n, 0.9 * n, k).astype(int) if n > 0 else []:
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(pos))
+        ok, f = cap.read()
+        if ok:
+            frames.append(f)
+    cap.release()
+    return frames
+
+
+def index_frame_folders(root: Path) -> dict[str, list[Path]]:
+    """For the 'sampled frames' release: video stem -> its frame images, sorted. Matches a frame
+    to a video by the video's stem appearing as a folder name or a filename prefix, so it works
+    whether frames sit in <stem>/0001.jpg, <stem>_0001.jpg or Meta's <id>/<stem>_raw_frame_0001.jpg."""
+    out: dict[str, list[Path]] = {}
+    for f in root.rglob("*"):
+        if f.suffix.lower() not in (".jpg", ".jpeg", ".png"):
+            continue
+        out.setdefault(f.parent.name, []).append(f)
+        stem = f.stem.split("_raw_frame")[0] if "_raw_frame" in f.stem else f.stem.rsplit("_", 1)[0]
+        out.setdefault(stem, []).append(f)
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def from_casual_conversations(video_root: str | Path, metadata: str | Path, out: str | Path,
+                              frames_per_video: int = 3, impostor_ratio: int = 5, min_impostors: int = 50_000,
+                              split_lighting: bool = True, design: str = "cross",
+                              seed: int = 0, log=print) -> tuple[Path, dict]:
+    """Convert Casual Conversations (v1, mini or full) to Glare format.
+
+    Why this dataset: participants consented to being used for fairness evaluation, age and
+    gender are self-reported, skin type is labelled by trained annotators (Fitzpatrick), and
+    low-light videos are marked. That last one turns the lamp demo into a measurement.
+
+    Groups are Fitzpatrick buckets (I-II light, III-IV medium, V-VI dark, the grouping the
+    dataset's own paper uses), split by lighting unless split_lighting=False:
+      genuine:  frames of the same person from DIFFERENT videos (same-video frames are too easy).
+                "low light" if either frame comes from a dark video, else "bright".
+      impostor: random pairs of different people with the same skin bucket and self-reported
+                gender, impostor_ratio x the genuine pairs (at least min_impostors per group),
+                lighting assigned the same way.
+    design="lighting" is the controlled lighting experiment. The default design can't isolate
+    lighting: its "bright" pairs come from the few people with two bright videos, its
+    "low light" pairs from everyone else, so people and lighting are mixed up. Here only people
+    with BOTH a bright and a dark video are kept, and each is compared with themselves:
+      genuine:  two frames of the same video, "bright" for a bright video, "lowlight" for a dark one.
+      impostor: different people (same skin bucket and gender), both frames in the same lighting.
+    Same people on both sides, so a gap between _bright and _lowlight is the lighting.
+    Same-video pairs are easier than cross-video ones, so compare bright vs low light within
+    this design, not against the default design's numbers.
+
+    The license allows evaluating models, not training them, so don't calibrate INT8 on this.
+    """
+    import random
+
+    import cv2
+
+    video_root, out = Path(video_root), Path(out)
+    rng = random.Random(seed)
+    people = read_cc_metadata(metadata)
+    frames_dir = out / "frames"
+    frames: dict[str, list[tuple[str, bool]]] = {}  # subject -> [(relpath, dark)]
+    missing = 0
+    has_videos = any((video_root / v).is_file() for p in people[:50] for v, _ in p["videos"])
+    frame_index = {} if has_videos else index_frame_folders(video_root)
+    if not has_videos:
+        log(f"  no videos found, using the sampled-frames release ({len(frame_index)} frame folders)")
+    for i, p in enumerate(people):
+        got = []
+        for vid, dark in p["videos"]:
+            src, stem = video_root / vid, Path(vid).stem
+            pre = frame_index.get(stem, [])
+            if not src.is_file() and not pre:
+                missing += 1
+                continue
+            done = sorted((frames_dir / p["subject"]).glob(f"{stem}_*.jpg"))
+            if len(done) < frames_per_video:
+                (frames_dir / p["subject"]).mkdir(parents=True, exist_ok=True)
+                if pre:  # evenly spaced picks from the frames Meta already sampled
+                    picks = [cv2.imread(str(pre[int(j)])) for j in np.linspace(0.1 * len(pre), 0.9 * len(pre) - 1, frames_per_video)]
+                else:
+                    picks = extract_frames(src, frames_per_video)
+                for j, f in enumerate(x for x in picks if x is not None):
+                    if max(f.shape[:2]) > 960:  # 1080p frames are ~4x the disk for no gain: the face crop is 112 px
+                        k = 960 / max(f.shape[:2])
+                        f = cv2.resize(f, (round(f.shape[1] * k), round(f.shape[0] * k)), interpolation=cv2.INTER_AREA)
+                    cv2.imwrite(str(frames_dir / p["subject"] / f"{stem}_{j}.jpg"), f, [cv2.IMWRITE_JPEG_QUALITY, 92])
+                done = sorted((frames_dir / p["subject"]).glob(f"{stem}_*.jpg"))
+            got += [(f"{p['subject']}/{f.name}", dark) for f in done]
+        if got:
+            frames[p["subject"]] = got
+        if i % 200 == 0:
+            log(f"  frames: {i}/{len(people)} people")
+    if missing:
+        log(f"  {missing} videos listed in the metadata weren't found under {video_root} (expected if you downloaded only some parts)")
+
+    def group(bucket: str, dark: bool) -> str:
+        return f"{bucket}_{'lowlight' if dark else 'bright'}" if split_lighting else bucket
+
+    def video_of(rel: str) -> str:
+        return rel.rsplit("_", 1)[0]
+
+    if design == "lighting":
+        split_lighting = True
+        frames = {sid: fs for sid, fs in frames.items() if any(d for _, d in fs) and any(not d for _, d in fs)}
+        log(f"  lighting design: {len(frames)} people with both a bright and a dark video")
+    info = {p["subject"]: p for p in people if p["subject"] in frames}
+    pairs: dict[str, list[tuple[str, str, int]]] = {}
+    for sid, fs in frames.items():
+        bucket = SKIN_BUCKETS[info[sid]["skin"]]
+        for i, (a, da) in enumerate(fs):
+            for b, db in fs[i + 1:]:
+                if design == "lighting" and video_of(a) == video_of(b):
+                    pairs.setdefault(group(bucket, da), []).append((a, b, 1))
+                elif design != "lighting" and video_of(a) != video_of(b):
+                    pairs.setdefault(group(bucket, da or db), []).append((a, b, 1))
+    by_cell: dict[tuple[str, str], list[str]] = {}
+    for sid, p in info.items():
+        by_cell.setdefault((SKIN_BUCKETS[p["skin"]], p["gender"]), []).append(sid)
+    cells = [(c, ids) for c, ids in by_cell.items() if len(ids) >= 2]
+    weights = [len(ids) for _, ids in cells]
+    n_genuine = {g: len(v) for g, v in pairs.items()}
+    # False accepts are rare by design (1 in 1,000), so a group needs tens of thousands of
+    # impostor pairs before its false-accept rate means anything. They cost no new images.
+    left = {g: max(impostor_ratio * n, min_impostors) for g, n in n_genuine.items()}
+    seen, attempts, budget = set(), 0, 50 * sum(left.values())
+    while any(left.values()) and attempts < budget:
+        attempts += 1
+        (bucket, _), ids = rng.choices(cells, weights)[0]
+        s1, s2 = rng.sample(ids, 2)
+        if design == "lighting":  # both frames in the same lighting
+            dark = rng.random() < 0.5
+            a = rng.choice([f for f, d in frames[s1] if d == dark])
+            b = rng.choice([f for f, d in frames[s2] if d == dark])
+            g = group(bucket, dark)
+        else:
+            (a, da), (b, db) = rng.choice(frames[s1]), rng.choice(frames[s2])
+            g = group(bucket, da or db)
+        if left.get(g) and (a, b) not in seen:
+            seen.add((a, b))
+            pairs[g].append((a, b, 0))
+            left[g] -= 1
+
+    (out / "pairs").mkdir(parents=True, exist_ok=True)
+    stats = {}
+    for g, ps in sorted(pairs.items()):
+        link = out / "images" / g
+        link.parent.mkdir(parents=True, exist_ok=True)
+        if not link.is_symlink():
+            link.symlink_to(Path("..") / "frames", target_is_directory=True)  # relative: survives Docker mounts
+        (out / "pairs" / f"{g}.txt").write_text("".join(f"{a} {b} {y}\n" for a, b, y in ps))
+        subjects = {a.split("/")[0] for a, _, _ in ps}
+        stats[g] = {"people": len(subjects), "genuine": n_genuine[g], "impostor": len(ps) - n_genuine[g]}
+    (out / "DATASET").write_text(
+        "Casual Conversations (Meta). Self-reported age and gender, annotated Fitzpatrick skin type and\n"
+        "low-light labels. Evaluation only under its data license: do not train or calibrate on it.\n")
+    return out, stats
+
+
 def synthetic(out: str | Path, groups=("A", "B", "C", "D"), ids: int = 40, per_id: int = 4,
               noise=(50, 62, 75, 90), seed: int = 0) -> Path:
     """SYNTHETIC stand-in so the pipeline can run before real data arrives. Not faces:
