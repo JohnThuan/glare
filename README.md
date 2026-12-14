@@ -1,44 +1,47 @@
 # Glare
 
-Should a company use face recognition to screen job candidates? I wanted to answer that with numbers instead of opinions, so I built the system a company would actually run and then audited it.
+Should a company use face recognition to screen job candidates? Our team had to answer that for an AI ethics case competition, and I didn't want to answer it with opinions. So I built the kind of system a vendor would actually ship, ran it on a real GPU, and measured who it gets wrong.
 
-There are two parts:
+![The threshold explorer: error rates by skin type and lighting at the threshold a vendor would ship](docs/img/explorer.png)
 
-- **The audit.** It measures how often the model gets each demographic group wrong, and whether making the model faster (FP16, INT8) changes who it fails on.
-- **The serving stack.** A browser demo, a Python gateway, and a C++ inference worker, so the audit runs against something realistic instead of a notebook.
-- **The gate.** `python -m glare gate` blocks any speed-up that makes some group's error rate measurably worse, like a latency SLO but for fairness. It runs in CI.
+*The demo's "Who gets it wrong" tab, running on the real results. Drag the threshold and watch who pays for it.*
 
 ## What I found
 
-Measured on [Casual Conversations](#datasets): about 800 people who consented to fairness testing, with self-reported age and gender and annotated skin type (Fitzpatrick I-VI), using 10 of the dataset's 38 parts. Every group has at least 50,000 impostor pairs. Intervals are 95% and resample **people**, not pairs, since one person's pairs aren't independent. Hardware: RTX 4070 Laptop GPU, TensorRT 10.5. Full tables: [results/cc_v2.md](results/cc_v2.md), [results/cc_light.md](results/cc_light.md).
+I tested two face-verification models (ResNet-50 and MobileFaceNet) on about 800 people from Meta's [Casual Conversations](#datasets) dataset. Everyone in it agreed to be used for fairness testing, reported their own age and gender, and has their skin type labeled on the Fitzpatrick scale. Error bars are 95% intervals that resample people rather than pairs, because nine photos of one person aren't nine independent data points.
 
-**1. Darker-skinned people get falsely matched to someone else 2-3x as often.** With one threshold for everyone (false-match rate 1 in 1,000 overall), ResNet-50:
+**Darker-skinned people get mistaken for someone else 2-3x as often.** With one threshold for everyone, set so 1 in 1,000 strangers get matched overall, Type V-VI faces were falsely matched 0.16-0.18% of the time. Types I-II and III-IV were at 0.04-0.09%. The intervals don't overlap, it holds for both models, and it showed up again in a second, separate set of pairs. In hiring terms: the people the system confuses with someone else are disproportionately the darker-skinned ones.
 
-| Skin type | Bright | Low light |
+![False-accept rate by skin type and lighting, four model configurations](results/cc_v2_fmr.png)
+
+**Bad lighting gets real people rejected 3-5x as often.** I took the 743 people who had both a bright and a dim video and compared each person against themselves. False rejects went from 1.3% to 4.0% for Type I-II and from 0.9% to 4.2% for Type III-IV. Type V-VI went from 1.3% to 2.8%, which is borderline. So low light hurt everyone. It did not hurt darker skin more, and I'm not going to claim it did.
+
+**Emotion scores mostly measure the camera.** I ranked 200 faces with an emotion model, the kind of "interview affect" score some vendors used to sell, then ran the same faces through a simulated cheap webcam. The average person moved 34 places in the ranking. One moved 172.
+
+**Speeding the model up didn't change who it fails.** Running ResNet-50 in FP16 instead of FP32 made it 3.3x faster (957 to 3,136 faces per second). On the same 300,000 pairs, at most one decision per group changed. So the bias above comes from the model itself, not from the optimization.
+
+### What this doesn't show
+
+This is face verification: is this the same person as the ID photo? It says nothing about judging candidates *from* their faces, which is a much shakier idea and the stronger reason not to do it at all. The data is US-only. In bright light some groups have only about 20 people, so I don't make claims about false rejects by skin type there. And this is one dataset and two models, not every vendor.
+
+## How fast it runs
+
+I built a serving stack so the audit runs against something realistic: dynamic batching, TensorRT, and a C++ worker with a CUDA kernel that crops and normalizes faces on the GPU. I load-tested it against a Python twin that uses the same protocol and batching.
+
+![p99 latency vs throughput for the C++ and Python workers at FP16 and FP32](docs/img/serving.png)
+
+| Worker | Most traffic with p99 under 50 ms | Peak |
 |---|---|---|
-| I-II | 0.060% [0.029-0.097] | 0.090% [0.052-0.134] |
-| III-IV | 0.044% [0.018-0.074] | 0.070% [0.039-0.104] |
-| **V-VI** | **0.156% [0.120-0.198]** | **0.178% [0.136-0.223]** |
+| C++ + TensorRT, FP16 | **2,000 req/s** | 2,571 req/s |
+| Python + ONNX Runtime/TensorRT, FP16 | 750 req/s | 1,710 req/s |
+| C++ + TensorRT, FP32 | 500 req/s | 763 req/s |
+| Python + ONNX Runtime/TensorRT, FP32 | 500 req/s | 843 req/s |
 
-The V-VI intervals don't overlap the others. Same pattern with MobileFaceNet, and again in a separate set of pairs (the lighting test below: 0.17-0.23% vs about 0.05%).
+At FP32 the two tie, because the GPU is the bottleneck and the language around it doesn't matter. FP16 makes the GPU about 3x faster, and then everything around the model starts to show. At full load a batch of 32 takes 12 ms in C++ and about 30 ms in Python, which does its preprocessing on the CPU and runs its request handling under the GIL. So the C++ worker handles 2.7x more traffic within the same latency budget, and its peak is 82% of what the model can do on its own. I didn't expect C++ to win only in one regime, but it makes sense once you see where the time goes.
 
-**2. Low light makes the system reject real people 3-5x as often.** Same people, compared with themselves (743 people who have both a bright and a dark video):
+## The fairness gate
 
-| Skin type | Bright | Low light | Change [95% CI] |
-|---|---|---|---|
-| I-II | 1.34% | 3.97% | +2.6 pts [+0.5, +4.9] |
-| III-IV | 0.85% | 4.23% | +3.4 pts [+1.4, +5.5] |
-| V-VI | 1.28% | 2.78% | +1.5 pts [+0.0, +3.1] |
-
-Low light hurt everyone. It did **not** hurt darker skin more here; V-VI is borderline.
-
-**3. Emotion scores mostly measure the camera.** Rank 200 faces by an emotion model's score, then re-rank the same faces through a simulated cheap webcam: the average face moves 34 places, one moves 172.
-
-**4. Making the model 3x faster didn't change who it fails.** FP16 under TensorRT took ResNet-50 from 957 to 3,136 faces/s (batch 32) and from 9.5 to 3.8 ms per face. Compared on the same pairs, at most one decision in 50,000 changed in any group, and the fairness gate passed.
-
-![False-accept rate by group](results/cc_v2_fmr.png)
-
-**What this doesn't show.** This is face *verification* (same person or not), not judging candidates from their faces, which is the weaker idea. Bright-light false-reject rates rest on only about 20 people per group, so I don't claim skin-type differences in false rejects. The data is US-only. An earlier run on LFW with proxy labels is in [RESULTS_LFW.md](RESULTS_LFW.md); its first result was wrong because of a face-selection bug I found and fixed.
+`python -m glare gate` compares a faster model (FP16, INT8, a smaller backbone) against the original on the exact same pairs and blocks it if any group gets measurably worse. It uses a paired McNemar test, since only the pairs where the two models disagree carry information. It runs in CI, the same way a latency budget would. It's what cleared FP16 above.
 
 ## How it works
 
@@ -52,25 +55,19 @@ Low light hurt everyone. It did **not** hurt darker skin more here; V-VI is bord
  │ on device, sends nothing │               │ human-review handoff │        │ CUDA preprocess → TensorRT│
  └──────────────────────────┘               └──────────────────────┘        └──────────────────────────┘
 
- audit (Python): datasets → model variants (fp32/fp16/int8) → latency + per-group error rates → charts
+ audit (Python): datasets → model variants (fp32/fp16/int8) → latency + per-group error rates → gate → charts
 ```
 
-In edge mode, nothing leaves the browser. In server mode, face templates are encrypted, kept only in memory, and deleted after a timeout. Every decision is written to a hash-chained audit log that refuses to store biometric data.
+In edge mode nothing leaves the browser. In server mode, face templates are encrypted, kept only in memory, and deleted after a timeout. Every decision goes into a hash-chained audit log that refuses to store biometric data.
 
-## Why the worker is C++
+## Things I got wrong along the way
 
-Everything else is Python. I kept a C++ worker only because it measured faster, and only in one regime. Same model (ResNet-50), same protocol, same dynamic batching, 2 pipelines each, RTX 4070 Laptop, open-loop load:
+- **My first result was a bug.** On LFW I saw a big false-reject gap between groups. It turned out I was sometimes picking a bystander's face out of group photos. Fixing that shrank the gap from 4.87 points to 0.39. ([RESULTS_LFW.md](RESULTS_LFW.md))
+- **My first lighting comparison mixed up people and lighting.** The "bright" and "dim" groups turned out to contain completely different people. I redesigned it so each person is compared against themselves.
+- **My hand-written C++ preprocessing lost to OpenCV called from Python** (150 vs 52 µs per face). C++ only pulls ahead once preprocessing moves into the CUDA kernel.
+- **My load generator froze the laptop.** It kept raising the request rate after the server was already saturated, piling up hundreds of thousands of requests in memory. Now it caps requests in flight and stops at saturation.
 
-| | Max load at p99 < 50 ms | Peak throughput | p99 at 750 req/s |
-|---|---|---|---|
-| **C++ + TensorRT, FP16** | **2,000 req/s** | **2,571 req/s** | **10.2 ms** |
-| Python + ORT-TensorRT, FP16 | 750 req/s | 1,710 req/s | 42.5 ms |
-| C++ + TensorRT, FP32 | 500 req/s | 763 req/s | 99.7 ms |
-| Python + ORT-TensorRT, FP32 | 500 req/s | 843 req/s | 112.2 ms |
-
-At FP32 the GPU is the bottleneck, and the two tie. FP16 cuts GPU time about 3x, and then the per-request work around the model dominates: at full load a batch of 32 takes 12 ms in C++ against 30 ms in Python. The C++ worker does crop, resize and normalize in one fused CUDA kernel and has no GIL; the Python one preprocesses on the CPU. So the C++ worker serves 2.7x more traffic within a 50 ms p99, and its peak is 82% of what the model alone does.
-
-Two things that didn't go as planned: my hand-written C++ CPU preprocessing was slower than OpenCV from Python (150 vs 52 µs per face), so C++ only wins once preprocessing is on the GPU. And at low load half the latency is the batching window (2 ms), a deliberate tradeoff between latency and batch size. [DESIGN.md](DESIGN.md) has more.
+More detail on design decisions is in [DESIGN.md](DESIGN.md).
 
 ## Running it
 
@@ -133,12 +130,11 @@ over privacy problems. For an audit about consent, Casual Conversations is the b
 
 For the GPU parts, `scripts/gpu_run.sh` runs everything inside NVIDIA's TensorRT container on any NVIDIA GPU (sm_75 or newer): it converts whichever dataset is in `data/raw/`, sweeps FP32/FP16 under TensorRT, runs the gate, checks the CUDA kernel against the Python reference, and load-tests the C++ and Python workers.
 
-## Status
+## What's left
 
-- **Working, with tests:** the audit, the gate (in CI), the serving stack and the browser demo. The CUDA kernel matches the Python reference to within 4e-5 on a real GPU.
-- **Measured on a real GPU:** everything above, on an RTX 4070 Laptop.
-- **Could be stronger:** more of Casual Conversations (10 of 38 parts used) would tighten the bright-light false-reject rates. INT8 isn't run on Casual Conversations, since calibrating on its faces would go beyond its evaluation-only license.
-- **Left out on purpose:** liveness / anti-spoofing. Use a certified vendor (ISO 30107-3) for that. The demo rejecting a held-up photo is luck, not security.
+- **More data.** I used 10 of the dataset's 38 parts. The rest would tighten the bright-light numbers.
+- **INT8 on Casual Conversations.** INT8 needs calibration faces, and calibrating on this dataset would go past its evaluation-only license. A calibration-free version (round-to-nearest) would get around that.
+- **Liveness / anti-spoofing is left out on purpose.** Use a certified vendor (ISO 30107-3) for that. The demo rejecting a held-up photo is luck, not security.
 
 ## Layout
 
@@ -147,7 +143,8 @@ glare/            audit: align, models, variants, sweep, metrics, robustness, re
 glare/serving/    worker protocol, Python worker, client, load generator
 glare/gateway/    FastAPI gateway: consent, encrypted templates, audit log
 worker/cpp/       C++ worker: batcher, protocol, CPU + CUDA preprocessing, TensorRT, tests
-web/              browser demo (TypeScript): lamp test, on-device verify
+web/              browser demo (TypeScript): lamp test, on-device verify, threshold explorer
+docs/img/         README images
 scripts/          gpu_run.sh
 tests/            Python tests
 ```

@@ -25,6 +25,10 @@ export function wilson(k: number, n: number, z = 1.96): [number, number] {
 
 interface Rate { group: string; k: number; n: number; rate: number; ci: [number, number] }
 
+// Below this many pairs a group's rate rests on a handful of people (about 9 pairs each),
+// and pair-based intervals overstate how sure we are. Shown, but never used in a verdict.
+const MIN_PAIRS = 500;
+
 // Threshold = bins[i]. Scores below it are rejected, scores at or above it are matched.
 function ratesAt(cfg: AuditConfig, i: number) {
   const rejects: Rate[] = [], accepts: Rate[] = [];
@@ -49,6 +53,11 @@ function bars(el: HTMLElement, rates: Rate[]) {
     row.className = "bar ci";
     const label = document.createElement("span");
     label.textContent = pretty(r.group);
+    if (r.n < MIN_PAIRS) {
+      const small = document.createElement("small");
+      small.textContent = " (small sample)";
+      label.append(small);
+    }
     const track = document.createElement("div");
     track.className = "track";
     const fill = document.createElement("div");
@@ -70,15 +79,15 @@ function bars(el: HTMLElement, rates: Rate[]) {
 // "X is wrongly rejected 3.1x as often as Y" only when the intervals don't overlap;
 // otherwise say the difference could be noise. Never overclaim on a slide.
 function verdict(rates: Rate[], what: string, none: string): string {
-  const ok = rates.filter((r) => r.n > 0);
+  const ok = rates.filter((r) => r.n >= MIN_PAIRS);
   if (ok.length < 2) return "";
   const worst = ok.reduce((a, b) => (b.rate > a.rate ? b : a));
   const best = ok.reduce((a, b) => (b.rate < a.rate ? b : a));
   if (worst.rate === 0) return none;
   const name = (r: Rate) => pretty(r.group);
   if (worst.ci[0] <= best.ci[1]) return "The differences between groups here could be noise (the intervals overlap).";
-  const ratio = best.rate > 0 ? `${(worst.rate / best.rate).toFixed(1)}x as often as` : "while never";
-  return `${name(worst)} is ${what} ${ratio} ${name(best)} (intervals don't overlap).`;
+  if (best.rate === 0) return `${name(worst)} is ${what}; ${name(best)} never is (intervals don't overlap).`;
+  return `${name(worst)} is ${what} ${(worst.rate / best.rate).toFixed(1)}x as often as ${name(best)} (intervals don't overlap).`;
 }
 
 export async function initAudit() {
@@ -94,7 +103,8 @@ export async function initAudit() {
   }
   const pick = $<HTMLSelectElement>("#a-config");
   const slider = $<HTMLInputElement>("#a-thr");
-  pick.replaceChildren(...audit.configs.map((c, i) => new Option(c.name.replaceAll("_", " "), String(i))));
+  const modelName = (n: string) => n.replace("r50_", "ResNet-50 ").replace("mbf_", "MobileFaceNet ").replace("fp", "FP").replaceAll("_", " ");
+  pick.replaceChildren(...audit.configs.map((c, i) => new Option(modelName(c.name), String(i))));
   slider.max = String(audit.bins.length - 1);
   msg.textContent = `${audit.dataset}. The starting threshold is the one a vendor would ship: false-match rate ${audit.target_fmr} on everyone pooled.`;
 
@@ -109,7 +119,8 @@ export async function initAudit() {
     const { rejects, accepts } = ratesAt(c, i);
     bars($("#a-rej"), rejects);
     bars($("#a-acc"), accepts);
-    $("#a-rej-v").textContent = verdict(rejects, "wrongly rejected", "Nobody is wrongly rejected at this threshold.");
+    $("#a-rej-v").textContent = verdict(rejects, "wrongly rejected", "Nobody is wrongly rejected at this threshold.")
+      + (rejects.some((r) => r.n > 0 && r.n < MIN_PAIRS) ? " Small-sample groups are left out of this comparison." : "");
     $("#a-acc-v").textContent = verdict(accepts, "wrongly matched", "Nobody is wrongly matched at this threshold.");
     const tput = c.faces_per_s ? `, ${Math.round(c.faces_per_s).toLocaleString()} faces/s at batch 32` : "";
     const p99 = c.p99_ms ? ` (p99 ${c.p99_ms.toFixed(1)} ms)` : "";
