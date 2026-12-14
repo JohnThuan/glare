@@ -40,3 +40,14 @@ button:hover { background: #f2f2f2; }
 .pareto { width: 100%; margin-top: 16px; border: 1px solid #ddd; }
 @media (max-width: 700px) { .camera { grid-template-columns: 1fr; } .big { font-size: 52px; } }
 .emotions { margin: 12px 0; max-width: 520px; }
+#a-thr { width: 100%; margin: 8px 0 0; accent-color: #000; }
+#a-config { font: inherit; border: 1px solid #000; padding: 4px 6px; margin: 0 0 8px; }
+.bar.ci { grid-template-columns: 170px 1fr 150px; }
+.bar.ci small { color: #777; font-size: 12px; }
+.bar.ci .track { position: relative; }
+.whisker { position: absolute; top: 50%; height: 2px; background: #888; transform: translateY(-50%); }
+.whisker::before, .whisker::after { content: ""; position: absolute; top: -4px; width: 1px; height: 10px; background: #888; }
+.whisker::before { left: 0; } .whisker::after { right: 0; }
+.verdict { font-weight: 600; margin: 6px 0 14px; }
+button.link { border: 0; padding: 0 4px; text-decoration: underline; background: none; font-size: 13px; }
+[hidden] { display: none !important; }

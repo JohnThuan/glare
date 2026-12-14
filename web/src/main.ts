@@ -1,4 +1,5 @@
-// Glare demo: 1) lamp test  2) verify (on-device or server)  3) speed dial.
+// Glare demo: 1) lamp test  2) verify (on-device or server)  3) speed dial  4) threshold explorer.
+import { initAudit } from "./audit";
 import { alignTo, detect, dot, embed, type Face } from "./face";
 import { affectScore, CONDITIONS, EMOTIONS, emotionProbs, perturb, type Condition } from "./lamp";
 import { activeBackend, pickBackend, type Backend } from "./models";
@@ -12,7 +13,7 @@ const fctx = faceCanvas.getContext("2d", { willReadFrequently: true })!;
 
 const EMBED_MODEL = "/models/w600k_mbf.onnx";
 const state = {
-  tab: "lamp" as "lamp" | "verify" | "dial",
+  tab: "lamp" as "lamp" | "verify" | "dial" | "audit",
   backend: "wasm" as Backend, // replaced by pickBackend() at startup
   condition: "clean" as Condition,
   history: [] as number[],
@@ -36,7 +37,7 @@ document.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((b) =>
     state.tab = b.dataset.tab as typeof state.tab;
     document.querySelectorAll("[data-tab]").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
     document.querySelectorAll<HTMLElement>("[data-panel]").forEach((p) => (p.hidden = p.dataset.panel !== state.tab));
-    $("#camera-wrap").hidden = state.tab === "dial";
+    $("#camera-wrap").hidden = state.tab === "dial" || state.tab === "audit";
   }),
 );
 
@@ -269,7 +270,7 @@ function drawSpark() {
 }
 
 async function loop() {
-  if (!state.busy && state.tab !== "dial") {
+  if (!state.busy && state.tab !== "dial" && state.tab !== "audit") {
     state.busy = true;
     try { await tick(); } catch (e) { console.error(e); } finally { state.busy = false; }
   }
@@ -278,7 +279,7 @@ async function loop() {
 
 // ---------- speed dial ----------
 interface DialRow { name: string; precision: string; latency_ms: number; hardware: string; model_mb: number; fnmr: Record<string, number>; gap: number; pareto: boolean; }
-interface Dial { synthetic: boolean; target_fmr: number; rows: DialRow[] }
+interface Dial { synthetic: boolean; dataset?: string; target_fmr: number; rows: DialRow[] }
 
 async function initDial() {
   let dial: Dial;
@@ -286,7 +287,7 @@ async function initDial() {
   const rows = dial.rows.sort((a, b) => b.latency_ms - a.latency_ms); // slow -> fast
   const slider = $<HTMLInputElement>("#dial");
   slider.max = String(rows.length - 1);
-  $("#dial-msg").textContent = dial.synthetic ? "SYNTHETIC DATA: pipeline demo, not a finding." : `Measured on RFW, threshold fixed at false-match rate ${dial.target_fmr}.`;
+  $("#dial-msg").textContent = dial.synthetic ? "SYNTHETIC DATA: pipeline demo, not a finding." : `Measured on ${dial.dataset || "the audit dataset"}, threshold fixed at false-match rate ${dial.target_fmr}.`;
   const groups = Object.keys(rows[0].fnmr);
   const maxF = Math.max(...rows.flatMap((r) => Object.values(r.fnmr)), 1e-6);
   const show = () => {
@@ -318,3 +319,4 @@ async function initDial() {
   show();
 }
 initDial();
+initAudit();

@@ -15,6 +15,7 @@
       <button data-tab="lamp" aria-selected="true">1 · Lamp test</button>
       <button data-tab="verify" aria-selected="false">2 · Verify</button>
       <button data-tab="dial" aria-selected="false">3 · Speed dial</button>
+      <button data-tab="audit" aria-selected="false">4 · Who gets it wrong</button>
     </nav>
   </header>
 
@@ -85,6 +86,24 @@
       <p class="small">Real candidates wrongly told "that's not you", by group:</p>
       <div id="d-bars"></div>
       <img src="/results/pareto.png" alt="Speed vs fairness gap for every configuration" class="pareto">
+    </section>
+
+    <section data-panel="audit" hidden>
+      <p id="a-msg" class="small"></p>
+      <label class="small">Model <select id="a-config"></select></label>
+      <label for="a-thr" class="small">match threshold: <b id="a-t">-</b> <span id="a-tnote"></span>
+        <button id="a-reset" class="link">reset</button></label>
+      <input id="a-thr" type="range" min="0" max="0" value="0">
+      <p class="small">⟵ lower: more impostors let in &nbsp;·&nbsp; higher: more real candidates turned away ⟶</p>
+      <h2>Real candidates told "that's not you"</h2>
+      <div id="a-rej"></div>
+      <p id="a-rej-v" class="verdict"></p>
+      <h2>Different people wrongly matched</h2>
+      <div id="a-acc"></div>
+      <p id="a-acc-v" class="verdict"></p>
+      <p class="small">Speed: <span id="a-speed">-</span></p>
+      <p class="note">Bars are error rates; the thin line on each bar is its 95% interval. One threshold applies to
+        everyone, so whoever picks it decides who carries the errors.</p>
     </section>
   </main>
   <script type="module" src="/app.js"></script>

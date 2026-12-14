@@ -1,103 +1,74 @@
 {
  "synthetic": false,
+ "dataset": "Casual Conversations (self-reported age/gender, annotated skin type)",
  "target_fmr": 0.001,
  "rows": [
   {
+   "name": "r50_fp32",
+   "precision": "fp32",
+   "latency_ms": 9.547554499988564,
+   "hardware": "RTX 4070 Laptop, TensorRT",
+   "model_mb": 174.4,
+   "fnmr": {
+    "I-II_bright": 0.0823045267489712,
+    "I-II_lowlight": 0.03343782654127482,
+    "III-IV_bright": 0.05392156862745098,
+    "III-IV_lowlight": 0.039786511402231925,
+    "V-VI_bright": 0.0,
+    "V-VI_lowlight": 0.042584434654919234
+   },
+   "gap": 0.0823045267489712,
+   "pareto": false
+  },
+  {
+   "name": "r50_fp16",
+   "precision": "fp16",
+   "latency_ms": 3.81922899998699,
+   "hardware": "RTX 4070 Laptop, TensorRT",
+   "model_mb": 87.2,
+   "fnmr": {
+    "I-II_bright": 0.0823045267489712,
+    "I-II_lowlight": 0.03343782654127482,
+    "III-IV_bright": 0.05392156862745098,
+    "III-IV_lowlight": 0.039786511402231925,
+    "V-VI_bright": 0.0,
+    "V-VI_lowlight": 0.042584434654919234
+   },
+   "gap": 0.0823045267489712,
+   "pareto": true
+  },
+  {
    "name": "mbf_fp32",
    "precision": "fp32",
-   "latency_ms": 23.8139510001929,
-   "hardware": "CPUExecutionProvider",
+   "latency_ms": 8.06517449998978,
+   "hardware": "RTX 4070 Laptop, TensorRT",
    "model_mb": 13.6,
    "fnmr": {
-    "Asian": 0.002034587995930824,
-    "Black": 0.0,
-    "White": 0.0038769935677152173
+    "I-II_bright": 0.08641975308641975,
+    "I-II_lowlight": 0.038662486938349006,
+    "III-IV_bright": 0.058823529411764705,
+    "III-IV_lowlight": 0.042212518195050945,
+    "V-VI_bright": 0.0,
+    "V-VI_lowlight": 0.04588839941262849
    },
-   "gap": 0.0038769935677152173,
-   "pareto": true
+   "gap": 0.08641975308641975,
+   "pareto": false
   },
   {
    "name": "mbf_fp16",
    "precision": "fp16",
-   "latency_ms": 30.992310999863548,
-   "hardware": "CPUExecutionProvider",
+   "latency_ms": 3.911602000016501,
+   "hardware": "RTX 4070 Laptop, TensorRT",
    "model_mb": 6.8,
    "fnmr": {
-    "Asian": 0.002034587995930824,
-    "Black": 0.0,
-    "White": 0.003965107057890563
+    "I-II_bright": 0.08641975308641975,
+    "I-II_lowlight": 0.038662486938349006,
+    "III-IV_bright": 0.058823529411764705,
+    "III-IV_lowlight": 0.042212518195050945,
+    "V-VI_bright": 0.0,
+    "V-VI_lowlight": 0.04588839941262849
    },
-   "gap": 0.003965107057890563,
-   "pareto": false
-  },
-  {
-   "name": "mbf_fp32_64px",
-   "precision": "fp32",
-   "latency_ms": 19.07506600036868,
-   "hardware": "CPUExecutionProvider",
-   "model_mb": 13.6,
-   "fnmr": {
-    "Asian": 0.002034587995930824,
-    "Black": 0.0,
-    "White": 0.004317561018591947
-   },
-   "gap": 0.004317561018591947,
-   "pareto": true
-  },
-  {
-   "name": "mbf_int8_minmax_calib-balanced",
-   "precision": "int8",
-   "latency_ms": 40.835200999936205,
-   "hardware": "CPUExecutionProvider",
-   "model_mb": 3.7,
-   "fnmr": {
-    "Asian": 0.002034587995930824,
-    "Black": 0.0,
-    "White": 0.0038769935677152173
-   },
-   "gap": 0.0038769935677152173,
-   "pareto": false
-  },
-  {
-   "name": "mbf_int8_minmax_calib-Asian",
-   "precision": "int8",
-   "latency_ms": 31.624162000298384,
-   "hardware": "CPUExecutionProvider",
-   "model_mb": 3.7,
-   "fnmr": {
-    "Asian": 0.002034587995930824,
-    "Black": 0.0,
-    "White": 0.003965107057890563
-   },
-   "gap": 0.003965107057890563,
-   "pareto": false
-  },
-  {
-   "name": "mbf_int8_minmax_calib-Black",
-   "precision": "int8",
-   "latency_ms": 31.422112999280216,
-   "hardware": "CPUExecutionProvider",
-   "model_mb": 3.7,
-   "fnmr": {
-    "Asian": 0.002034587995930824,
-    "Black": 0.0,
-    "White": 0.0038769935677152173
-   },
-   "gap": 0.0038769935677152173,
-   "pareto": false
-  },
-  {
-   "name": "mbf_int8_minmax_calib-White",
-   "precision": "int8",
-   "latency_ms": 29.565161999926204,
-   "hardware": "CPUExecutionProvider",
-   "model_mb": 3.7,
-   "fnmr": {
-    "Asian": 0.002034587995930824,
-    "Black": 0.0,
-    "White": 0.004053220548065909
-   },
-   "gap": 0.004053220548065909,
+   "gap": 0.08641975308641975,
    "pareto": false
   }
  ]

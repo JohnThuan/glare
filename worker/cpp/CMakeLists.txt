@@ -38,6 +38,8 @@ if(GLARE_WITH_CUDA)
   if(NOT CMAKE_CUDA_ARCHITECTURES)
     set(CMAKE_CUDA_ARCHITECTURES 75 80 86 89 90)  # T4, A100, A10/3090, L4/4090, H100
   endif()
+  # glare_core was created before CUDA was enabled, so it didn't pick the variable up.
+  set_property(TARGET glare_core PROPERTY CUDA_ARCHITECTURES ${CMAKE_CUDA_ARCHITECTURES})
   target_sources(glare_core PRIVATE src/preprocess.cu)
   target_compile_definitions(glare_core PUBLIC GLARE_WITH_CUDA)
   target_link_libraries(glare_core PUBLIC CUDA::cudart)

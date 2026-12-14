@@ -64,6 +64,7 @@ std::string build_engine(const TrtOptions& o) {
     throw std::runtime_error("failed to parse " + o.onnx_path);
   std::unique_ptr<IBuilderConfig> cfg(builder->createBuilderConfig());
   cfg->setMemoryPoolLimit(MemoryPoolType::kWORKSPACE, size_t(1) << 30);
+  cfg->setBuilderOptimizationLevel(2);  // default 3 tries more kernels; 2 builds with far less RAM on a laptop
   if (o.fp16) cfg->setFlag(BuilderFlag::kFP16);
   if (o.int8) cfg->setFlag(BuilderFlag::kINT8);  // QDQ nodes in the ONNX carry the scales: no calibrator needed
   IOptimizationProfile* prof = builder->createOptimizationProfile();
