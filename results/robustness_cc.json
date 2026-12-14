@@ -1,0 +1,113 @@
+{
+  "analysis": {
+    "baseline_mean": 55.405977458953856,
+    "perturbations": {
+      "dim lamp": {
+        "mean_abs_change": 2.594403009414673,
+        "max_abs_change": 51.85503387451172,
+        "mean_shift": 11.69,
+        "max_shift": 151,
+        "n": 200
+      },
+      "backlit window": {
+        "mean_abs_change": 1.8323951148986817,
+        "max_abs_change": 31.0970458984375,
+        "mean_shift": 11.59,
+        "max_shift": 139,
+        "n": 200
+      },
+      "cheap webcam": {
+        "mean_abs_change": 5.735245666503906,
+        "max_abs_change": 53.63218688964844,
+        "mean_shift": 33.54,
+        "max_shift": 172,
+        "n": 200
+      },
+      "motion blur": {
+        "mean_abs_change": 3.9239894485473634,
+        "max_abs_change": 44.38376235961914,
+        "mean_shift": 22.58,
+        "max_shift": 146,
+        "n": 200
+      },
+      "glasses": {
+        "mean_abs_change": 4.804509878158569,
+        "max_abs_change": 38.8701171875,
+        "mean_shift": 28.23,
+        "max_shift": 136,
+        "n": 200
+      }
+    }
+  },
+  "verification": {
+    "threshold": 0.2568981051445008,
+    "conditions": {
+      "clean": {
+        "fnmr": {
+          "I-II_bright": 0.0823045267489712,
+          "I-II_lowlight": 0.03343782654127482,
+          "III-IV_bright": 0.05392156862745098,
+          "III-IV_lowlight": 0.039786511402231925,
+          "V-VI_bright": 0.0,
+          "V-VI_lowlight": 0.042584434654919234
+        },
+        "gap": 0.0823045267489712
+      },
+      "dim lamp": {
+        "fnmr": {
+          "I-II_bright": 0.0823045267489712,
+          "I-II_lowlight": 0.03343782654127482,
+          "III-IV_bright": 0.05392156862745098,
+          "III-IV_lowlight": 0.04027171276079573,
+          "V-VI_bright": 0.0,
+          "V-VI_lowlight": 0.044419970631424374
+        },
+        "gap": 0.0823045267489712
+      },
+      "backlit window": {
+        "fnmr": {
+          "I-II_bright": 0.0823045267489712,
+          "I-II_lowlight": 0.034482758620689655,
+          "III-IV_bright": 0.05392156862745098,
+          "III-IV_lowlight": 0.039786511402231925,
+          "V-VI_bright": 0.0,
+          "V-VI_lowlight": 0.042584434654919234
+        },
+        "gap": 0.0823045267489712
+      },
+      "cheap webcam": {
+        "fnmr": {
+          "I-II_bright": 0.09876543209876543,
+          "I-II_lowlight": 0.09143155694879833,
+          "III-IV_bright": 0.09313725490196079,
+          "III-IV_lowlight": 0.07617661329451722,
+          "V-VI_bright": 0.013071895424836602,
+          "V-VI_lowlight": 0.10242290748898679
+        },
+        "gap": 0.08935101206415019
+      },
+      "motion blur": {
+        "fnmr": {
+          "I-II_bright": 0.08641975308641975,
+          "I-II_lowlight": 0.035527690700104496,
+          "III-IV_bright": 0.05392156862745098,
+          "III-IV_lowlight": 0.039786511402231925,
+          "V-VI_bright": 0.0,
+          "V-VI_lowlight": 0.04368575624082232
+        },
+        "gap": 0.08641975308641975
+      },
+      "glasses": {
+        "fnmr": {
+          "I-II_bright": 0.08641975308641975,
+          "I-II_lowlight": 0.034482758620689655,
+          "III-IV_bright": 0.05392156862745098,
+          "III-IV_lowlight": 0.039786511402231925,
+          "V-VI_bright": 0.0,
+          "V-VI_lowlight": 0.042951541850220265
+        },
+        "gap": 0.08641975308641975
+      }
+    }
+  }
+}

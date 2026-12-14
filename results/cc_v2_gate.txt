@@ -1,0 +1,30 @@
+
+mbf_fp16 vs mbf_fp32: passes
+  ok    I-II_bright            false rejects   8.642% ->   8.642%  (21->21 of 243; flips +0/-0, p=1)
+  ok    I-II_bright            false accepts   0.066% ->   0.066%  (33->33 of 50000; flips +0/-0, p=1)
+  ok    I-II_lowlight          false rejects   3.866% ->   3.866%  (74->74 of 1914; flips +0/-0, p=1)
+  ok    I-II_lowlight          false accepts   0.074% ->   0.074%  (37->37 of 49916; flips +0/-0, p=1)
+  ok    III-IV_bright          false rejects   5.882% ->   5.882%  (12->12 of 204; flips +0/-0, p=1)
+  ok    III-IV_bright          false accepts   0.054% ->   0.054%  (27->27 of 49900; flips +0/-0, p=1)
+  ok    III-IV_lowlight        false rejects   4.221% ->   4.221%  (87->87 of 2061; flips +0/-0, p=1)
+  ok    III-IV_lowlight        false accepts   0.076% ->   0.076%  (38->38 of 49974; flips +0/-0, p=1)
+  ok    V-VI_bright            false rejects   0.000% ->   0.000%  (0->0 of 153; flips +0/-0, p=1)
+  ok    V-VI_bright            false accepts   0.150% ->   0.150%  (75->75 of 50000; flips +1/-1, p=0.75)
+  ok    V-VI_lowlight          false rejects   4.589% ->   4.589%  (125->125 of 2724; flips +0/-0, p=1)
+  ok    V-VI_lowlight          false accepts   0.178% ->   0.178%  (89->89 of 50000; flips +0/-0, p=1)
+
+r50_fp16 vs r50_fp32: passes
+  ok    I-II_bright            false rejects   8.230% ->   8.230%  (20->20 of 243; flips +0/-0, p=1)
+  ok    I-II_bright            false accepts   0.060% ->   0.058%  (30->29 of 50000; flips +0/-1, p=1)
+  ok    I-II_lowlight          false rejects   3.344% ->   3.344%  (64->64 of 1914; flips +0/-0, p=1)
+  ok    I-II_lowlight          false accepts   0.090% ->   0.090%  (45->45 of 49916; flips +0/-0, p=1)
+  ok    III-IV_bright          false rejects   5.392% ->   5.392%  (11->11 of 204; flips +0/-0, p=1)
+  ok    III-IV_bright          false accepts   0.044% ->   0.044%  (22->22 of 49900; flips +0/-0, p=1)
+  ok    III-IV_lowlight        false rejects   3.979% ->   3.979%  (82->82 of 2061; flips +0/-0, p=1)
+  ok    III-IV_lowlight        false accepts   0.070% ->   0.070%  (35->35 of 49974; flips +0/-0, p=1)
+  ok    V-VI_bright            false rejects   0.000% ->   0.000%  (0->0 of 153; flips +0/-0, p=1)
+  ok    V-VI_bright            false accepts   0.156% ->   0.156%  (78->78 of 50000; flips +0/-0, p=1)
+  ok    V-VI_lowlight          false rejects   4.258% ->   4.258%  (116->116 of 2724; flips +0/-0, p=1)
+  ok    V-VI_lowlight          false accepts   0.178% ->   0.180%  (89->90 of 50000; flips +1/-0, p=0.5)
+
+GATE: pass
